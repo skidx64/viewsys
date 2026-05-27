@@ -240,3 +240,33 @@ body {
   border-color: var(--accent);
   box-shadow: 0 0 8px rgba(123, 97, 255, 0.5);
 }
+
+/* Pulsing modified outline animation */
+@keyframes modified-glow-pulse {
+  0%, 100% {
+    stroke-opacity: 0.4;
+    filter: drop-shadow(0 0 2px rgba(210, 153, 34, 0.4));
+  }
+  50% {
+    stroke-opacity: 1.0;
+    filter: drop-shadow(0 0 8px rgba(210, 153, 34, 0.9));
+  }
+}
+
+.node-modified-glow {
+  stroke-dasharray: 4, 3;
+  animation: modified-glow-pulse 2s ease-in-out infinite;
+}
+
+@keyframes tour-glow-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 2px rgba(123, 97, 255, 0.4));
+  }
+  50% {
+    filter: drop-shadow(0 0 10px rgba(123, 97, 255, 1.0));
+  }
+}
+
+.node-tour-glow {
+  animation: tour-glow-pulse 1.5s ease-in-out infinite;
+}

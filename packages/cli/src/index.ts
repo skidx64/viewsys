@@ -601,6 +601,146 @@ program
     process.exit(0);
   });
 
+// --- Command: diff ---
+program
+  .command("diff")
+  .description("Perform Git Diff Impact Analysis on local changes")
+  .argument("[path]", "Path to directory to analyze diff from", ".")
+  .option("--out-dir <dir>", "Output directory path", "./topos-output")
+  .action(async (targetPath, options) => {
+    const absolutePath = path.resolve(targetPath);
+    if (!fs.existsSync(absolutePath)) {
+      console.error(`Error: Target path does not exist: ${targetPath}`);
+      process.exit(1);
+    }
+
+    console.log("Analyzing local git changes for architecture impact...");
+    let serverUrl = "";
+    try {
+      serverUrl = await ensureServerRunning(absolutePath);
+    } catch (err: any) {
+      console.error(err.message);
+      process.exit(1);
+    }
+
+    let diagramData: any = null;
+    try {
+      const response = await fetch(`${serverUrl}/v1/workspace`);
+      if (response.ok) {
+        diagramData = await response.json();
+      }
+    } catch (e) {
+      console.error(`Error: Could not fetch workspace diagram data from server.`);
+      process.exit(1);
+    }
+
+    if (!diagramData) {
+      console.error("Error: Diagram data is empty.");
+      process.exit(1);
+    }
+
+    // Run git commands to get modified files
+    let modifiedFiles: string[] = [];
+    try {
+      const { execSync } = require("child_process");
+      const isFile = fs.statSync(absolutePath).isFile();
+      const cwd = isFile ? path.dirname(absolutePath) : absolutePath;
+      const gitRoot = execSync("git rev-parse --show-toplevel", { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+      const gitOutput = execSync("git status --porcelain", { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] });
+      
+      gitOutput.split("\n").forEach((line: string) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        const gitPath = trimmed.substring(3).replace(/^"|"$/g, "").trim();
+        if (gitPath) {
+          const absPath = path.resolve(gitRoot, gitPath);
+          const relToWorkspace = isFile
+            ? path.basename(absPath)
+            : path.relative(absolutePath, absPath).replace(/\\/g, "/");
+          modifiedFiles.push(relToWorkspace);
+        }
+      });
+    } catch (err: any) {
+      console.error("\n[Error] Target path is not inside a git repository, or Git is not installed.");
+      process.exit(1);
+    }
+
+    if (modifiedFiles.length === 0) {
+      console.log("\n✓ No uncommitted local git changes detected. Architecture is clean.");
+      process.exit(0);
+    }
+
+    console.log(`\nModified File(s) Detected in Git (${modifiedFiles.length}):`);
+    modifiedFiles.forEach(f => console.log(`  - ${f}`));
+
+    // Find directly affected nodes
+    const directlyAffected = diagramData.nodes.filter((node: any) => {
+      if (!node.sourceRef) return false;
+      const parts = node.sourceRef.split(":");
+      const nodeFile = parts[0];
+      return modifiedFiles.some(f => nodeFile === f || nodeFile.endsWith("/" + f));
+    });
+
+    const directlyAffectedIds = new Set<string>(directlyAffected.map((n: any) => n.id));
+
+    // Find transitively affected nodes downstream
+    const transitivelyAffectedIds = new Set<string>();
+    const edges = diagramData.edges || [];
+
+    const findDownstream = (nodeId: string) => {
+      edges.forEach((edge: any) => {
+        if (edge.from === nodeId && !directlyAffectedIds.has(edge.to) && !transitivelyAffectedIds.has(edge.to)) {
+          transitivelyAffectedIds.add(edge.to);
+          findDownstream(edge.to);
+        }
+      });
+    };
+
+    directlyAffectedIds.forEach(id => findDownstream(id));
+
+    const transitivelyAffected = diagramData.nodes.filter((n: any) => transitivelyAffectedIds.has(n.id));
+
+    console.log(`\n======================================================`);
+    console.log(` Topos Git Diff Impact Analysis Report`);
+    console.log(`======================================================`);
+    
+    console.log(`\nDirectly Affected Resources (${directlyAffected.length}):`);
+    if (directlyAffected.length === 0) {
+      console.log("  (None — Modified configuration files do not map to nodes)");
+    } else {
+      directlyAffected.forEach((n: any) => {
+        console.log(`  ⚡ [${n.category.toUpperCase()}] ${n.label} (Ref: ${n.sourceRef})`);
+      });
+    }
+
+    console.log(`\nTransitively Affected Downstream Resources (${transitivelyAffected.length}):`);
+    if (transitivelyAffected.length === 0) {
+      console.log("  (None — No downstream dependency routes are impacted)");
+    } else {
+      transitivelyAffected.forEach((n: any) => {
+        console.log(`  ↳ [${n.category.toUpperCase()}] ${n.label} (Ref: ${n.sourceRef})`);
+      });
+    }
+    console.log(`======================================================\n`);
+
+    // Save report
+    const outDir = path.resolve(options.outDir);
+    if (!fs.existsSync(outDir)) {
+      fs.mkdirSync(outDir, { recursive: true });
+    }
+
+    const reportContent = {
+      timestamp: new Date().toISOString(),
+      workspace: absolutePath,
+      modifiedFiles,
+      directlyAffected: directlyAffected.map((n: any) => ({ id: n.id, label: n.label, sourceRef: n.sourceRef })),
+      transitivelyAffected: transitivelyAffected.map((n: any) => ({ id: n.id, label: n.label, sourceRef: n.sourceRef })),
+    };
+
+    fs.writeFileSync(path.join(outDir, "diff-impact.json"), JSON.stringify(reportContent, null, 2));
+    console.log(`[Success] Impact report written to ${path.join(outDir, "diff-impact.json")}\n`);
+  });
+
 // --- Command: watch ---
 program
   .command("watch")

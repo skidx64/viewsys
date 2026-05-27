@@ -427,6 +427,33 @@ function walkDirectory(dir: string, fileList: string[] = []): string[] {
   return fileList;
 }
 
+function getGitModifiedFiles(workspaceDir: string): string[] {
+  try {
+    const { execSync } = require("child_process");
+    const resolvedWorkspace = path.resolve(workspaceDir);
+    const isFile = fs.existsSync(resolvedWorkspace) && fs.statSync(resolvedWorkspace).isFile();
+    const cwd = isFile ? path.dirname(resolvedWorkspace) : resolvedWorkspace;
+    const output = execSync("git status --porcelain", { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] });
+    const files = new Set<string>();
+    output.split("\n").forEach((line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      const gitPath = trimmed.substring(3).replace(/^"|"$/g, "").trim();
+      if (gitPath) {
+        const gitRoot = execSync("git rev-parse --show-toplevel", { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+        const absPath = path.resolve(gitRoot, gitPath);
+        const relToWorkspace = isFile 
+          ? path.basename(absPath) 
+          : path.relative(resolvedWorkspace, absPath).replace(/\\/g, "/");
+        files.add(relToWorkspace);
+      }
+    });
+    return Array.from(files);
+  } catch (e) {
+    return [];
+  }
+}
+
 // --- Get Workspace Analysis ---
 app.get("/v1/workspace", async (req: Request, res: Response) => {
   const workspaceDir = process.env.TOPOS_WORKSPACE_PATH || process.cwd();
@@ -469,6 +496,12 @@ app.get("/v1/workspace", async (req: Request, res: Response) => {
       minSeverity: "low",
       includeOptimizations: true,
     });
+
+    const modifiedFiles = getGitModifiedFiles(workspaceDir);
+    diagramData.metadata = {
+      ...diagramData.metadata,
+      modifiedFiles,
+    };
 
     res.json(diagramData);
   } catch (error: any) {

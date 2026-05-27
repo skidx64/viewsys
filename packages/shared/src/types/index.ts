@@ -208,6 +208,7 @@ export interface DiagramData {
     durationMs: number;
     cachedAt?: string;
     partialResults: boolean;
+    modifiedFiles?: string[];
   };
 }
 

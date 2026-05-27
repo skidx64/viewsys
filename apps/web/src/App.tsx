@@ -175,6 +175,152 @@ export default function App() {
   const [userCoords, setUserCoords] = useState<Record<string, { x: number; y: number }>>({});
 
   const [selectedTiers, setSelectedTiers] = useState<string[]>(["infrastructure", "pipeline", "request-flow"]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [tourStepIndex, setTourStepIndex] = useState<number | null>(null);
+  const [tourSteps, setTourSteps] = useState<any[]>([]);
+
+  const isNodeMatchingSearch = (node: any) => {
+    if (!node) return false;
+    if (!searchQuery) return true;
+    const query = searchQuery.toLowerCase();
+    
+    // Fuzzy matching
+    const labelMatch = (node.label || "").toLowerCase().includes(query);
+    const sublabelMatch = (node.sublabel || "").toLowerCase().includes(query);
+    const idMatch = (node.id || "").toLowerCase().includes(query);
+    const catMatch = (node.category || "").toLowerCase().includes(query);
+    
+    if (labelMatch || sublabelMatch || idMatch || catMatch) return true;
+
+    // Simple semantic synonyms
+    if ((query === "db" || query === "sql" || query === "postgres" || query === "rds" || query === "mysql") && node.category === "database") {
+      return true;
+    }
+    if ((query === "network" || query === "vpc" || query === "subnet" || query === "security group" || query === "sg") && (node.category === "network" || node.category === "security")) {
+      return true;
+    }
+    if ((query === "compute" || query === "instance" || query === "server" || query === "vm" || query === "ec2") && node.category === "compute") {
+      return true;
+    }
+    if ((query === "ingress" || query === "alb" || query === "elb" || query === "load balancer" || query === "web" || query === "http") && (node.category === "ingress" || node.category === "network")) {
+      return true;
+    }
+    if ((query === "s3" || query === "bucket" || query === "blob" || query === "storage") && node.category === "storage") {
+      return true;
+    }
+    if ((query === "pipeline" || query === "etl" || query === "dag" || query === "airflow") && node.agentId.includes("airflow")) {
+      return true;
+    }
+    if ((query === "stream" || query === "flink" || query === "spark") && (node.agentId.includes("flink") || node.agentId.includes("spark"))) {
+      return true;
+    }
+    if ((query === "api" || query === "route" || query === "handler" || query === "request" || query === "controller") && node.category === "request-flow") {
+      return true;
+    }
+
+    return false;
+  };
+
+  const isNodeModified = (node: any): boolean => {
+    if (!diagram || !diagram.metadata || !(diagram.metadata as any).modifiedFiles) return false;
+    if (!node.sourceRef) return false;
+    const parts = node.sourceRef.split(":");
+    const file = parts[0];
+    return (diagram.metadata as any).modifiedFiles.some((f: string) => file === f || file.endsWith("/" + f));
+  };
+
+  const startTour = () => {
+    if (!diagram || filteredNodes.length === 0) return;
+    
+    // Sort nodes sequentially: left-to-right columns (X), then top-to-bottom (Y)
+    const sorted = [...filteredNodes].sort((a, b) => {
+      const colA = a.x;
+      const colB = b.x;
+      if (colA !== colB) return colA - colB;
+      return a.y - b.y;
+    });
+
+    const steps = sorted.map((node) => {
+      let stepDesc = `Part of the ${getNodeTier(node.agentId)} layer. `;
+      if (node.category === "ingress") {
+        stepDesc += "This is an ingress point that accepts external requests and routes them into your system.";
+      } else if (node.category === "network" || node.category === "security") {
+        stepDesc += "Provides network isolation, security groups, or communication rules.";
+      } else if (node.category === "compute" || node.category === "container") {
+        stepDesc += "Executes application logic, hosts APIs, or runs containers.";
+      } else if (node.category === "database" || node.category === "storage") {
+        stepDesc += "Stores persistent application data, files, or state.";
+      } else if (node.category === "queue" || node.category === "source") {
+        stepDesc += "Handles async message queueing or serves as an upstream data source.";
+      } else if (node.category === "sink" || node.category === "transform") {
+        stepDesc += "Applies transformations or sinks pipeline outputs to targets.";
+      } else {
+        stepDesc += `Mapped as a ${node.category} component in the architecture topology.`;
+      }
+
+      return {
+        nodeId: node.id,
+        label: node.label,
+        sublabel: node.sublabel,
+        category: node.category,
+        description: stepDesc,
+        x: node.x,
+        y: node.y,
+      };
+    });
+
+    setTourSteps(steps);
+    setTourStepIndex(0);
+    
+    // Select and pan to first node
+    const firstNode = steps[0];
+    setSelectedNodeId(firstNode.nodeId);
+    
+    const containerW = canvasRef.current?.clientWidth || 800;
+    const containerH = canvasRef.current?.clientHeight || 600;
+    setPan({
+      x: containerW / 2 - (firstNode.x + 75) * zoom,
+      y: containerH / 2 - (firstNode.y + 32) * zoom,
+    });
+  };
+
+  const nextTourStep = () => {
+    if (tourStepIndex === null || tourStepIndex >= tourSteps.length - 1) return;
+    const nextIdx = tourStepIndex + 1;
+    setTourStepIndex(nextIdx);
+    const node = tourSteps[nextIdx];
+    setSelectedNodeId(node.nodeId);
+
+    const containerW = canvasRef.current?.clientWidth || 800;
+    const containerH = canvasRef.current?.clientHeight || 600;
+    setPan({
+      x: containerW / 2 - (node.x + 75) * zoom,
+      y: containerH / 2 - (node.y + 32) * zoom,
+    });
+  };
+
+  const prevTourStep = () => {
+    if (tourStepIndex === null || tourStepIndex <= 0) return;
+    const prevIdx = tourStepIndex - 1;
+    setTourStepIndex(prevIdx);
+    const node = tourSteps[prevIdx];
+    setSelectedNodeId(node.nodeId);
+
+    const containerW = canvasRef.current?.clientWidth || 800;
+    const containerH = canvasRef.current?.clientHeight || 600;
+    setPan({
+      x: containerW / 2 - (node.x + 75) * zoom,
+      y: containerH / 2 - (node.y + 32) * zoom,
+    });
+  };
+
+  const exitTour = () => {
+    setTourStepIndex(null);
+    setTourSteps([]);
+    setSelectedNodeId(null);
+    setPan({ x: 0, y: 0 });
+    setZoom(1);
+  };
 
   const getNodeTier = (agentId: string): string => {
     const id = agentId.toLowerCase();
@@ -281,7 +427,7 @@ export default function App() {
   }, [filteredNodes, userCoords]);
 
   // Helper for node opacity & coloring
-  const getNodeStyle = (node: any) => {
+  const getNodeStyle = (node: any): any => {
     const isSelected = node.id === selectedNodeId;
     const style = CATEGORY_COLORS[node.category] || {
       bg: "var(--bg-tertiary)",
@@ -289,6 +435,26 @@ export default function App() {
       text: "var(--text-secondary)",
       icon: "⬡",
     };
+
+    const isTourActive = tourStepIndex !== null;
+    const isCurrentTourNode = isTourActive && tourSteps[tourStepIndex]?.nodeId === node.id;
+
+    const isSearchActive = !!searchQuery;
+    const matchesSearch = isNodeMatchingSearch(node);
+
+    if (isTourActive) {
+      if (isCurrentTourNode) {
+        return { ...style, border: "var(--accent)", opacity: 1.0, strokeWidth: 3, isTourActive: true };
+      }
+      return { ...style, opacity: 0.15, strokeWidth: 1.0 };
+    }
+
+    if (isSearchActive) {
+      if (matchesSearch) {
+        return { ...style, border: isSelected ? "var(--accent)" : style.border, opacity: 1.0, strokeWidth: isSelected ? 2 : 1.5 };
+      }
+      return { ...style, opacity: 0.15, strokeWidth: 1.0 };
+    }
 
     if (!selectedNodeId) {
       return { ...style, opacity: 1.0, strokeWidth: 1.2 };
@@ -309,6 +475,27 @@ export default function App() {
 
   // Helper for edge opacity, color & animation class
   const getEdgeStyle = (edge: { from: string; to: string }) => {
+    const isTourActive = tourStepIndex !== null;
+    const isSearchActive = !!searchQuery;
+
+    if (isTourActive) {
+      const activeTourNodeId = tourSteps[tourStepIndex]?.nodeId;
+      const isConnectedToActive = edge.from === activeTourNodeId || edge.to === activeTourNodeId;
+      if (isConnectedToActive) {
+        return { opacity: 1.0, stroke: edge.from === activeTourNodeId ? "#00FF87" : "#00D4FF", width: 2.5, className: "" };
+      }
+      return { opacity: 0.05, stroke: "var(--border-default)", width: 1.0, className: "" };
+    }
+
+    if (isSearchActive) {
+      const matchesFrom = isNodeMatchingSearch(filteredNodes.find(n => n.id === edge.from));
+      const matchesTo = isNodeMatchingSearch(filteredNodes.find(n => n.id === edge.to));
+      if (matchesFrom && matchesTo) {
+        return { opacity: 0.8, stroke: "var(--border-emphasis)", width: 1.5, className: "" };
+      }
+      return { opacity: 0.05, stroke: "var(--border-default)", width: 1.0, className: "" };
+    }
+
     if (!selectedNodeId) {
       return { opacity: 0.6, stroke: "var(--border-emphasis)", width: 1.2, className: "" };
     }
@@ -845,7 +1032,40 @@ export default function App() {
                 </span>
               )}
               <div style={{ width: "1px", height: "14px", background: "var(--border-default)", margin: "0 4px" }} />
-              <div style={{ display: "flex", gap: "4px" }}>
+              <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                <input
+                  type="text"
+                  placeholder="🔍 Search nodes..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  style={{
+                    background: "var(--bg-primary)",
+                    border: "1px solid var(--border-default)",
+                    borderRadius: "4px",
+                    padding: "2px 8px",
+                    fontSize: "11px",
+                    color: "var(--text-primary)",
+                    width: "140px",
+                    height: "20px",
+                    outline: "none",
+                  }}
+                />
+                {searchQuery && (
+                  <button 
+                    onClick={() => setSearchQuery("")}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "var(--text-secondary)",
+                      fontSize: "10px",
+                      cursor: "pointer",
+                      marginLeft: "-20px",
+                      marginRight: "6px",
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
                 <button className="btn" style={{ padding: "2px 6px", fontSize: "10px", height: "20px" }} onClick={exportGIF}>
                   Export GIF
                 </button>
@@ -883,6 +1103,40 @@ export default function App() {
             <span>Control Center</span>
             <Layers size={12} />
           </div>
+
+          {/* Guided Tour Controller */}
+          {diagram && (
+            <div className="card" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <h4 style={{ fontSize: "12px", color: "var(--text-primary)" }}>Architecture Walkthrough</h4>
+              <p style={{ color: "var(--text-secondary)", fontSize: "11px" }}>
+                Auto-generate a step-by-step sequential guided tour through this system layout.
+              </p>
+              <button 
+                className="btn btn-primary" 
+                onClick={startTour} 
+                style={{ background: "var(--success)", borderColor: "var(--success)" }}
+              >
+                <span>🚀 Start Guided Tour</span>
+              </button>
+            </div>
+          )}
+
+          {/* Git Diff modified files notice */}
+          {diagram && (diagram.metadata as any).modifiedFiles && (diagram.metadata as any).modifiedFiles.length > 0 && (
+            <div className="card" style={{ display: "flex", flexDirection: "column", gap: "6px", border: "1px solid var(--warning)", background: "rgba(210, 153, 34, 0.05)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "6px", color: "var(--warning)", fontWeight: 600, fontSize: "12px" }}>
+                <span>⚠️ Local Git Changes Detected</span>
+              </div>
+              <p style={{ color: "var(--text-secondary)", fontSize: "11px" }}>
+                There are <strong>{(diagram.metadata as any).modifiedFiles.length} modified file(s)</strong> with uncommitted changes. Mapped nodes are highlighted on the canvas.
+              </p>
+              <div style={{ maxHeight: "80px", overflowY: "auto", fontSize: "10px", fontFamily: "var(--font-mono)", background: "var(--bg-primary)", padding: "4px", borderRadius: "3px", border: "1px solid var(--border-default)" }}>
+                {(diagram.metadata as any).modifiedFiles.map((file: string, idx: number) => (
+                  <div key={idx} style={{ color: "var(--warning)", whiteSpace: "nowrap" }}>• {file}</div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Load Demos Section */}
           <div className="card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
@@ -1096,6 +1350,77 @@ export default function App() {
             </div>
           )}
 
+          {/* Guided Tour Floating Controller Card */}
+          {tourStepIndex !== null && tourSteps[tourStepIndex] && (
+            <div
+              onMouseDown={(e) => e.stopPropagation()}
+              className="glass-panel"
+              style={{
+                position: "absolute",
+                bottom: "80px",
+                left: "50%",
+                transform: "translateX(-50%)",
+                width: "480px",
+                padding: "16px",
+                borderRadius: "8px",
+                boxShadow: "0 8px 32px rgba(0, 0, 0, 0.6)",
+                zIndex: 20,
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--accent)", textTransform: "uppercase", letterSpacing: "1px" }}>
+                  System Walkthrough — Step {tourStepIndex + 1} of {tourSteps.length}
+                </span>
+                <button 
+                  onClick={exitTour}
+                  style={{
+                    background: "rgba(248, 81, 73, 0.15)",
+                    border: "1px solid var(--danger)",
+                    color: "var(--danger)",
+                    borderRadius: "4px",
+                    padding: "2px 8px",
+                    fontSize: "10px",
+                    cursor: "pointer",
+                  }}
+                >
+                  Exit Tour
+                </button>
+              </div>
+              <div>
+                <h3 style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)", margin: "4px 0" }}>
+                  {tourSteps[tourStepIndex].label}
+                </h3>
+                <span style={{ fontSize: "10px", color: "var(--text-secondary)", background: "var(--bg-primary)", padding: "2px 6px", borderRadius: "3px", fontFamily: "var(--font-mono)" }}>
+                  {tourSteps[tourStepIndex].sublabel}
+                </span>
+              </div>
+              <p style={{ fontSize: "12px", color: "var(--text-secondary)", lineHeight: "1.4", margin: "4px 0" }}>
+                {tourSteps[tourStepIndex].description}
+              </p>
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: "8px" }}>
+                <button 
+                  className="btn" 
+                  disabled={tourStepIndex === 0} 
+                  onClick={prevTourStep}
+                  style={{ opacity: tourStepIndex === 0 ? 0.3 : 1 }}
+                >
+                  ← Back
+                </button>
+                <button 
+                  className="btn btn-primary" 
+                  disabled={tourStepIndex === tourSteps.length - 1} 
+                  onClick={nextTourStep}
+                  style={{ opacity: tourStepIndex === tourSteps.length - 1 ? 0.3 : 1 }}
+                >
+                  Next →
+                </button>
+              </div>
+            </div>
+          )}
+
           {diagram ? (
             <svg
               width="100%"
@@ -1240,6 +1565,22 @@ export default function App() {
                       onMouseDown={(e) => handleNodeMouseDown(e, node.id)}
                       style={{ cursor: "grab", opacity: nodeStyle.opacity, transition: "opacity 0.2s" }}
                     >
+                      {/* Pulsing Modified Glow Outline */}
+                      {isNodeModified(node) && (
+                        <rect
+                          width={154}
+                          height={68}
+                          x={-2}
+                          y={-2}
+                          rx={rx + 2}
+                          fill="none"
+                          stroke="var(--warning)"
+                          strokeWidth={2}
+                          className="node-modified-glow"
+                          pointerEvents="none"
+                        />
+                      )}
+
                       <rect
                         width={150}
                         height={64}
@@ -1247,6 +1588,7 @@ export default function App() {
                         fill={nodeStyle.bg}
                         stroke={nodeStyle.border}
                         strokeWidth={nodeStyle.strokeWidth}
+                        className={nodeStyle.isTourActive ? "node-tour-glow" : ""}
                         filter={
                           isSelected ? "drop-shadow(0 0 6px rgba(123, 97, 255, 0.4))" : "none"
                         }
