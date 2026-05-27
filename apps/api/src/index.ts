@@ -650,6 +650,21 @@ app.get("/v1/watch", (req: Request, res: Response) => {
   });
 });
 
+// --- Serve static React bundle ---
+const webDistPath = path.resolve(__dirname, "../../web/dist");
+if (fs.existsSync(webDistPath)) {
+  console.log(`Serving frontend static assets from: ${webDistPath}`);
+  app.use(express.static(webDistPath));
+  app.get("*", (req: Request, res: Response, next) => {
+    if (req.path.startsWith("/v1/")) {
+      return next();
+    }
+    res.sendFile(path.join(webDistPath, "index.html"));
+  });
+} else {
+  console.warn(`Web static distribution not found at: ${webDistPath}. API server will run without dashboard frontend.`);
+}
+
 app.listen(PORT, () => {
   console.log(`Topos API server listening on http://localhost:${PORT}`);
 
