@@ -1138,23 +1138,25 @@ export default function App() {
             </div>
           )}
 
-          {/* Load Demos Section */}
-          <div className="card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            <h4 style={{ fontSize: "12px", color: "var(--text-primary)" }}>Load Demo Datasets</h4>
-            <p style={{ color: "var(--text-secondary)", fontSize: "11px" }}>
-              Explore the system layout engine and multi-agent warnings with pre-configured workspaces.
-            </p>
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              <button className="btn btn-primary" onClick={() => loadDemo("aws-prod")} disabled={isAnalyzing}>
-                <Sparkles size={13} />
-                {isAnalyzing ? "Loading..." : "Load AWS Prod Stack"}
-              </button>
-              <button className="btn btn-primary" onClick={() => loadDemo("sample-dag")} disabled={isAnalyzing} style={{ background: "#0077b6", borderColor: "#0077b6" }}>
-                <Sparkles size={13} />
-                {isAnalyzing ? "Loading..." : "Load Sample DAG"}
-              </button>
+          {/* Load Demos Section (Dev only) */}
+          {(import.meta as any).env.DEV && (
+            <div className="card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <h4 style={{ fontSize: "12px", color: "var(--text-primary)" }}>Load Demo Datasets</h4>
+              <p style={{ color: "var(--text-secondary)", fontSize: "11px" }}>
+                Explore the system layout engine and multi-agent warnings with pre-configured workspaces.
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <button className="btn btn-primary" onClick={() => loadDemo("aws-prod")} disabled={isAnalyzing}>
+                  <Sparkles size={13} />
+                  {isAnalyzing ? "Loading..." : "Load AWS Prod Stack"}
+                </button>
+                <button className="btn btn-primary" onClick={() => loadDemo("sample-dag")} disabled={isAnalyzing} style={{ background: "#0077b6", borderColor: "#0077b6" }}>
+                  <Sparkles size={13} />
+                  {isAnalyzing ? "Loading..." : "Load Sample DAG"}
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Interactive File Upload Area */}
           <div

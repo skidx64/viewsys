@@ -22,12 +22,16 @@ function walkDirectory(dir: string, fileList: string[] = []): string[] {
       const filePath = path.join(dir, file);
       const stat = fs.statSync(filePath);
       if (stat.isDirectory()) {
-        if (file !== "node_modules" && file !== ".git" && file !== ".terraform") {
+        if (file !== "node_modules" && file !== ".git" && file !== ".terraform" && file !== "dist" && file !== "build") {
           walkDirectory(filePath, fileList);
         }
       } else {
         const ext = path.extname(file).toLowerCase();
-        if (ext === ".tf" || ext === ".tfvars" || ext === ".yaml" || ext === ".yml") {
+        const base = path.basename(file);
+        const SUPPORTED_EXTS = [".tf", ".tfvars", ".yaml", ".yml", ".py", ".scala", ".java", ".sql", ".ts", ".js", ".php", ".rb"];
+        if (SUPPORTED_EXTS.includes(ext) || [
+          "Gemfile", "composer.json", "package.json", "pom.xml", "build.gradle", "manage.py", "wsgi.py"
+        ].includes(base)) {
           fileList.push(filePath);
         }
       }
