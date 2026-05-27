@@ -1,0 +1,12 @@
+# dbt Profiles Config
+prod_analytics:
+  target: prod
+  outputs:
+    prod:
+      type: postgres
+      host: database.aws.internal
+      user: dbt_user
+      password: "unsafe_hardcoded_password_abc" # Triggers DBT-001
+      port: 5432
+      dbname: analytics
+      schema: public

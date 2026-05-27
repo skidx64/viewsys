@@ -1,0 +1,20 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+topos-output/
+*.log
+.DS_Store
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Documentation & Phases
+Phases.md
+Implementation.md
+Implemntation.md
+implementation_plan.md
+walkthrough.md
+task.md
+

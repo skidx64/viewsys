@@ -1,0 +1,15 @@
+rules:
+  - ruleId: "CST-001"
+    severity: "critical"
+    title: "Production environment isolation drift"
+    detail: "Production workloads must not run debug configurations or unpinned package tags. Verify standard version pinning schemas."
+    match:
+      category: "container"
+      labelRegex: ".*"
+  - ruleId: "CST-002"
+    severity: "medium"
+    title: "Missing cost center metadata tag"
+    detail: "All production database storage instances must include a CostCenter resource metadata tag."
+    match:
+      category: "database"
+      labelRegex: ".*"

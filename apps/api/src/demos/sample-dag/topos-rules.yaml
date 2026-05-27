@@ -1,0 +1,8 @@
+rules:
+  - ruleId: "CST-003"
+    severity: "low"
+    title: "ETL Job cost tagging verification"
+    detail: "All data ingestions and transforms must belong to a cost-center pipeline."
+    match:
+      category: "source"
+      labelRegex: ".*"

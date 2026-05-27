@@ -1,0 +1,13 @@
+# Production Helm Values
+serviceAccount:
+  create: true
+  automountServiceAccountToken: true # Triggers HLM-004
+
+image:
+  repository: production-web-api
+  tag: latest # Triggers HLM-005: Latest image tag usage
+
+resources: {} # Triggers HLM-003: Default resource boundaries missing
+
+securityContext:
+  privileged: true # Triggers HLM-001: Privileged container active

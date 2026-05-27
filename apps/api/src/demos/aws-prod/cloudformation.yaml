@@ -1,0 +1,15 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Resources:
+  PublicLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Scheme: internet-facing
+      SecurityGroups:
+        - sg-12345678
+      Subnets:
+        - subnet-123456
+        - subnet-789012
+  SecureBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: cf-secured-assets

@@ -1,0 +1,10 @@
+version: '3.8'
+services:
+  web-app:
+    image: topos-frontend:latest
+    ports:
+      - "80:80"
+    environment:
+      - API_HOST=api-service # Cross-agent link to Kubernetes!
+      - SECRET_KEY=insecure_key # Triggers DKR-003
+    privileged: true # Triggers DKR-001

