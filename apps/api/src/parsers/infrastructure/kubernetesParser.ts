@@ -8,7 +8,8 @@ import {
   NodeCategory
 } from "@topos/shared";
 import yaml from "js-yaml";
-import { K8sDocument, checkK8sRules } from "../rules/kubernetesRules";
+import { K8sDocument, checkK8sRules } from "../../rules/kubernetesRules";
+import { callLLMParser } from "../../llmClient";
 
 function getCategory(kind: string): NodeCategory {
   const k = kind.toLowerCase();
@@ -27,7 +28,7 @@ function getCategory(kind: string): NodeCategory {
   return "container";
 }
 
-export async function runKubernetesAgent(input: AgentInput): Promise<AgentOutput> {
+export async function runKubernetesParser(input: AgentInput): Promise<AgentOutput> {
   const startTime = Date.now();
   const parseErrors: string[] = [];
   const documents: K8sDocument[] = [];
@@ -73,12 +74,33 @@ export async function runKubernetesAgent(input: AgentInput): Promise<AgentOutput
   let warnings: AgentWarning[] = [...deterministicWarnings];
   let suggestions: AgentSuggestion[] = [];
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
+  const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (apiKey) {
-    // --- Layer 2: Gemini AI Analysis ---
+  if (input.options.toposMode === "agentic" && provider && apiKey) {
+    // --- Layer 2: LLM Agentic Analysis ---
     try {
-      const response = await callGeminiK8sAI(apiKey, input.files, deterministicWarnings);
+      const systemPrompt = `You are the Topos Kubernetes Specialist Agent. Analyze the uploaded Kubernetes config files.
+Return a valid JSON object matching the Topos AgentOutput schema:
+{
+  "nodes": [
+    { "id": "k8s-...", "label": "...", "sublabel": "...", "category": "compute|storage|network|database|ingress|queue|monitor|security", "sourceRef": "file:line" }
+  ],
+  "edges": [
+    { "from": "k8s-...", "to": "k8s-...", "label": "..." }
+  ],
+  "warnings": [
+    { "ruleId": "K8S-...", "severity": "critical|high|medium|low", "title": "...", "detail": "...", "sourceRef": "file:line", "nodeIds": ["k8s-..."] }
+  ],
+  "suggestions": [
+    { "icon": "💡", "title": "...", "detail": "...", "category": "cost|performance|reliability|observability|security" }
+  ]
+}
+
+Ensure you link any warnings to the created node IDs. Prefix all node IDs with 'k8s-'.`;
+
+      const filesPrompt = input.files.map(f => `=== FILE: ${f.filename} ===\n${f.content}\n`).join("\n");
+      const response = await callLLMParser(provider, apiKey, systemPrompt, filesPrompt);
       if (response) {
         nodes = response.nodes || [];
         edges = response.edges || [];
@@ -88,7 +110,7 @@ export async function runKubernetesAgent(input: AgentInput): Promise<AgentOutput
         suggestions = response.suggestions || [];
       }
     } catch (err: any) {
-      parseErrors.push(`Gemini AI analysis failed: ${err.message}. Falling back to rule engine mapping.`);
+      parseErrors.push(`LLM analysis failed: ${err.message}. Falling back to rule engine mapping.`);
     }
   }
 
@@ -221,7 +243,7 @@ export async function runKubernetesAgent(input: AgentInput): Promise<AgentOutput
     warnings,
     suggestions,
     metadata: {
-      confidence: apiKey ? 0.95 : 0.85,
+      confidence: provider ? 0.95 : 0.85,
       parseErrors,
       truncated: false,
       durationMs,
@@ -229,57 +251,4 @@ export async function runKubernetesAgent(input: AgentInput): Promise<AgentOutput
   };
 }
 
-async function callGeminiK8sAI(
-  apiKey: string,
-  files: any[],
-  deterministicWarnings: AgentWarning[]
-): Promise<any> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent?key=${apiKey}`;
 
-  const prompt = `
-You are the Topos Kubernetes Specialist Agent. Analyze the uploaded Kubernetes config files.
-Return a valid JSON object matching the Topos AgentOutput schema:
-{
-  "nodes": [
-    { "id": "k8s-...", "label": "...", "sublabel": "...", "category": "compute|storage|network|database|ingress|queue|monitor|security", "sourceRef": "..." }
-  ],
-  "edges": [
-    { "from": "k8s-...", "to": "k8s-...", "label": "..." }
-  ],
-  "warnings": [
-    { "ruleId": "K8S-...", "severity": "critical|high|medium|low", "title": "...", "detail": "...", "sourceRef": "...", "nodeIds": ["k8s-..."] }
-  ],
-  "suggestions": [
-    { "icon": "💡", "title": "...", "detail": "...", "category": "cost|performance|reliability" }
-  ]
-}
-
-DO NOT include markdown fences, wrap in brackets directly. Here are files:
-${files.map(f => `=== FILE: ${f.filename} ===\n${f.content}\n`).join("\n")}
-
-Ensure you link any warnings to the created node IDs. Prefix all node IDs with 'k8s-'.
-`;
-
-  const payload = {
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: { responseMimeType: "application/json" }
-  };
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-
-  if (!response.ok) {
-    throw new Error(`API returned HTTP ${response.status}`);
-  }
-
-  const result = await response.json();
-  const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) {
-    throw new Error("Empty completion from Gemini");
-  }
-
-  return JSON.parse(text);
-}

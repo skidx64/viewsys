@@ -7,9 +7,10 @@ import {
   AgentSuggestion
 } from "@topos/shared";
 import yaml from "js-yaml";
-import { DockerComposeIR, checkDockerRules, DockerComposeService } from "../rules/dockerRules";
+import { DockerComposeIR, checkDockerRules, DockerComposeService } from "../../rules/dockerRules";
+import { callLLMParser } from "../../llmClient";
 
-export async function runDockerAgent(input: AgentInput): Promise<AgentOutput> {
+export async function runDockerParser(input: AgentInput): Promise<AgentOutput> {
   const startTime = Date.now();
   const parseErrors: string[] = [];
   let combinedIR: DockerComposeIR = {
@@ -53,12 +54,33 @@ export async function runDockerAgent(input: AgentInput): Promise<AgentOutput> {
   let warnings: AgentWarning[] = [...deterministicWarnings];
   let suggestions: AgentSuggestion[] = [];
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
+  const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (apiKey) {
-    // --- Layer 2: Gemini AI Analysis ---
+  if (input.options.toposMode === "agentic" && provider && apiKey) {
+    // --- Layer 2: LLM Agentic Analysis ---
     try {
-      const response = await callGeminiDockerAI(apiKey, input.files, deterministicWarnings);
+      const systemPrompt = `You are the Topos Docker Compose Specialist Agent. Analyze the uploaded docker-compose config files.
+Return a valid JSON object matching the Topos AgentOutput schema:
+{
+  "nodes": [
+    { "id": "docker-svc-...", "label": "...", "sublabel": "...", "category": "compute|storage|network|database|ingress|queue|monitor|security|container", "sourceRef": "file:line" }
+  ],
+  "edges": [
+    { "from": "docker-svc-...", "to": "docker-svc-...", "label": "..." }
+  ],
+  "warnings": [
+    { "ruleId": "DKR-...", "severity": "critical|high|medium|low", "title": "...", "detail": "...", "sourceRef": "file:line", "nodeIds": ["docker-svc-..."] }
+  ],
+  "suggestions": [
+    { "icon": "💡", "title": "...", "detail": "...", "category": "cost|performance|reliability|observability|security" }
+  ]
+}
+
+Ensure you link any warnings to the created node IDs. Prefix all node IDs with 'docker-svc-'.`;
+
+      const filesPrompt = input.files.map(f => `=== FILE: ${f.filename} ===\n${f.content}\n`).join("\n");
+      const response = await callLLMParser(provider, apiKey, systemPrompt, filesPrompt);
       if (response) {
         nodes = response.nodes || [];
         edges = response.edges || [];
@@ -68,7 +90,7 @@ export async function runDockerAgent(input: AgentInput): Promise<AgentOutput> {
         suggestions = response.suggestions || [];
       }
     } catch (err: any) {
-      parseErrors.push(`Gemini AI analysis failed: ${err.message}. Falling back to rule engine mapping.`);
+      parseErrors.push(`LLM analysis failed: ${err.message}. Falling back to rule engine mapping.`);
     }
   }
 
@@ -154,7 +176,7 @@ export async function runDockerAgent(input: AgentInput): Promise<AgentOutput> {
     warnings,
     suggestions,
     metadata: {
-      confidence: apiKey ? 0.95 : 0.85,
+      confidence: provider ? 0.95 : 0.85,
       parseErrors,
       truncated: false,
       durationMs,
@@ -162,57 +184,4 @@ export async function runDockerAgent(input: AgentInput): Promise<AgentOutput> {
   };
 }
 
-async function callGeminiDockerAI(
-  apiKey: string,
-  files: any[],
-  deterministicWarnings: AgentWarning[]
-): Promise<any> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent?key=${apiKey}`;
 
-  const prompt = `
-You are the Topos Docker Compose Specialist Agent. Analyze the uploaded docker-compose config files.
-Return a valid JSON object matching the Topos AgentOutput schema:
-{
-  "nodes": [
-    { "id": "docker-...", "label": "...", "sublabel": "...", "category": "compute|storage|network|database|ingress|queue|monitor|security", "sourceRef": "..." }
-  ],
-  "edges": [
-    { "from": "docker-...", "to": "docker-...", "label": "..." }
-  ],
-  "warnings": [
-    { "ruleId": "DKR-...", "severity": "critical|high|medium|low", "title": "...", "detail": "...", "sourceRef": "...", "nodeIds": ["docker-..."] }
-  ],
-  "suggestions": [
-    { "icon": "💡", "title": "...", "detail": "...", "category": "cost|performance|reliability" }
-  ]
-}
-
-DO NOT include markdown fences, wrap in brackets directly. Here are files:
-${files.map(f => `=== FILE: ${f.filename} ===\n${f.content}\n`).join("\n")}
-
-Ensure you link any warnings to the created node IDs. Prefix all node IDs with 'docker-'.
-`;
-
-  const payload = {
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: { responseMimeType: "application/json" }
-  };
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-
-  if (!response.ok) {
-    throw new Error(`API returned HTTP ${response.status}`);
-  }
-
-  const result = await response.json();
-  const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) {
-    throw new Error("Empty completion from Gemini");
-  }
-
-  return JSON.parse(text);
-}

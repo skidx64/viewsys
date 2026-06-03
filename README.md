@@ -70,28 +70,17 @@
 
 ## 🚀 Quick Start
 
-Topos is set up as a monorepo workspace supporting both **npm** and **pnpm**.
+Topos is set up as a monorepo workspace powered by **pnpm**.
 
 ### 1. Build the Monorepo
 Build all shared workspace packages first:
 ```bash
-# Using npm
-npm run build
-
-# Using pnpm
 pnpm build
 ```
 
 ### 2. Local Visual Dashboard Dev
 Start the API backend and the React frontend dashboard locally:
 
-**Using npm:**
-```bash
-npm run dev:api    # Starts API on port 3001
-npm run dev:web    # Starts React on port 3000
-```
-
-**Using pnpm:**
 ```bash
 pnpm --filter @topos/api dev    # Starts API on port 3001
 pnpm --filter @topos/web dev    # Starts React on port 3000
@@ -101,10 +90,6 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 ### 3. Install CLI tool globally
 Link the CLI workspace globally to run `topos` directly from the terminal:
 ```bash
-# Using npm
-npm link --workspace=packages/cli
-
-# Using pnpm
 pnpm link --global packages/cli
 ```
 

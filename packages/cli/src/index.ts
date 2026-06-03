@@ -50,6 +50,22 @@ const SEVERITY_WEIGHTS: Record<Severity, number> = {
   low: 1,
 };
 
+function getRequestHeaders(mode?: string): Record<string, string> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (mode) {
+    headers["x-topos-mode"] = mode;
+  }
+  if (process.env.GEMINI_API_KEY) {
+    headers["x-gemini-key"] = process.env.GEMINI_API_KEY;
+  }
+  if (process.env.ANTHROPIC_API_KEY) {
+    headers["x-anthropic-key"] = process.env.ANTHROPIC_API_KEY;
+  } else if (process.env.CLAUDE_API_KEY) {
+    headers["x-anthropic-key"] = process.env.CLAUDE_API_KEY;
+  }
+  return headers;
+}
+
 // --- Command: analyze ---
 program
   .command("analyze")
@@ -60,6 +76,7 @@ program
   .option("--out-dir <dir>", "Output directory path", "./topos-output")
   .option("--fail-on <severity>", "Exit code 1 on findings of this severity or higher (critical, high, medium, low)")
   .option("--min-severity <severity>", "Minimum severity to report", "low")
+  .option("--mode <mode>", "Analysis mode (regular, agentic)", "regular")
   .action(async (targetPath, options) => {
     console.log(`Topos CLI v1.0.0 — Analyzing target: ${targetPath}`);
 
@@ -101,7 +118,7 @@ program
     try {
       const response = await fetch(apiUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getRequestHeaders(options.mode),
         body: JSON.stringify({
           files: filesPayload,
           options: {
@@ -197,11 +214,11 @@ function openBrowser(url: string) {
   const platform = process.platform;
   let command = "";
   if (platform === "win32") {
-    command = `start ${url}`;
+    command = `start "" "${url}"`;
   } else if (platform === "darwin") {
-    command = `open ${url}`;
+    command = `open "${url}"`;
   } else {
-    command = `xdg-open ${url}`;
+    command = `xdg-open "${url}"`;
   }
   exec(command, (err) => {
     if (err) {
@@ -222,7 +239,7 @@ async function ensureServerRunning(targetPath?: string): Promise<string> {
   const apiPath = path.resolve(__dirname, "../../../apps/api/dist/index.js");
 
   if (!fs.existsSync(apiPath)) {
-    console.error(`Error: Backend service is not built. Please run "npm run build" in the workspace root first.`);
+    console.error(`Error: Backend service is not built. Please run "pnpm build" in the workspace root first.`);
     process.exit(1);
   }
 
@@ -256,7 +273,9 @@ async function runFixWarnings(absolutePath: string, serverUrl: string) {
   console.log("Analyzing workspace files for auto-remediations...");
   let diagramData: any = null;
   try {
-    const response = await fetch(`${serverUrl}/v1/workspace`);
+    const response = await fetch(`${serverUrl}/v1/workspace`, {
+      headers: getRequestHeaders()
+    });
     if (response.ok) {
       diagramData = await response.json();
     }
@@ -330,7 +349,7 @@ program
     const apiPath = path.resolve(__dirname, "../../../apps/api/dist/index.js");
 
     if (!fs.existsSync(apiPath)) {
-      console.error(`Error: Backend service is not built. Please run "npm run build" in the workspace root first.`);
+      console.error(`Error: Backend service is not built. Please run "pnpm build" in the workspace root first.`);
       process.exit(1);
     }
 
@@ -343,10 +362,11 @@ program
       stdio: "inherit",
     });
 
-    // Automatically open the user's default browser
+    // Automatically open the user's default browser with target path context
     setTimeout(() => {
+      const absPath = path.resolve(targetPath);
       console.log(`Opening dashboard at http://localhost:${port}...`);
-      openBrowser(`http://localhost:${port}`);
+      openBrowser(`http://localhost:${port}?workspace=${encodeURIComponent(absPath)}`);
     }, 1500);
 
     child.on("error", (err) => {
@@ -367,6 +387,7 @@ program
   .option("-p, --port <port>", "Port to run the API server on", "3001")
   .option("-o, --output <output>", "Output format (json, markdown)", "json")
   .option("--out-dir <dir>", "Output directory path", "./topos-output")
+  .option("--mode <mode>", "Analysis mode (regular, agentic)", "regular")
   .action(async (targetPath, options) => {
     console.log(`Topos CLI — Generating topology from: ${targetPath}`);
 
@@ -413,7 +434,7 @@ program
     try {
       const response = await fetch(`${serverUrl}/v1/analyze`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getRequestHeaders(options.mode),
         body: JSON.stringify({
           files: filesPayload,
           options: {
@@ -441,7 +462,7 @@ program
       console.log(`[Success] Output written to ${path.join(outDir, "diagram.json")}`);
 
       console.log(`Launching visual dashboard...`);
-      openBrowser(serverUrl);
+      openBrowser(`${serverUrl}?workspace=${encodeURIComponent(absolutePath)}`);
     } catch (err: any) {
       console.error(`Error during generation: ${err.message}`);
       process.exit(1);
@@ -471,7 +492,9 @@ program
 
     let diagramData: any = null;
     try {
-      const response = await fetch(`${serverUrl}/v1/workspace`);
+      const response = await fetch(`${serverUrl}/v1/workspace`, {
+        headers: getRequestHeaders()
+      });
       if (response.ok) {
         diagramData = await response.json();
       }
@@ -555,7 +578,7 @@ program
         process.stdout.write("Agent is thinking...");
         const response = await fetch(`${serverUrl}/v1/chat`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getRequestHeaders(),
           body: JSON.stringify({
             message: input,
             diagramData,
@@ -629,7 +652,9 @@ program
 
     let diagramData: any = null;
     try {
-      const response = await fetch(`${serverUrl}/v1/workspace`);
+      const response = await fetch(`${serverUrl}/v1/workspace`, {
+        headers: getRequestHeaders()
+      });
       if (response.ok) {
         diagramData = await response.json();
       }

@@ -7,6 +7,7 @@ import {
   AgentSuggestion,
   NodeCategory
 } from "@topos/shared";
+import { callLLMParser } from "../../llmClient";
 
 function getCategory(modelName: string): NodeCategory {
   const m = modelName.toLowerCase();
@@ -16,13 +17,60 @@ function getCategory(modelName: string): NodeCategory {
   return "transform";
 }
 
-export async function runDBTAgent(input: AgentInput): Promise<AgentOutput> {
+export async function runDBTParser(input: AgentInput): Promise<AgentOutput> {
   const startTime = Date.now();
   const parseErrors: string[] = [];
   const nodes: AgentNode[] = [];
   const edges: AgentEdge[] = [];
   const warnings: AgentWarning[] = [];
   const suggestions: AgentSuggestion[] = [];
+
+  const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
+  const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
+
+  if (input.options.toposMode === "agentic" && provider && apiKey) {
+    try {
+      const systemPrompt = `You are the Topos dbt Specialist Agent. Analyze the uploaded dbt SQL model and configuration files.
+Return a valid JSON object matching the Topos AgentOutput schema:
+{
+  "nodes": [
+    { "id": "dbt-model-...", "label": "...", "sublabel": "...", "category": "source|transform|sink", "sourceRef": "file:line" }
+  ],
+  "edges": [
+    { "from": "dbt-model-...", "to": "dbt-model-...", "label": "..." }
+  ],
+  "warnings": [
+    { "ruleId": "DBT-...", "severity": "critical|high|medium|low", "title": "...", "detail": "...", "sourceRef": "file:line", "nodeIds": ["dbt-model-..."] }
+  ],
+  "suggestions": [
+    { "icon": "💡", "title": "...", "detail": "...", "category": "cost|performance|reliability|observability|security" }
+  ]
+}
+
+Ensure you link any warnings to the created node IDs. Prefix all node IDs with 'dbt-model-'.`;
+
+      const filesPrompt = input.files.map(f => `=== FILE: ${f.filename} ===\n${f.content}\n`).join("\n");
+      const response = await callLLMParser(provider, apiKey, systemPrompt, filesPrompt);
+      if (response && Array.isArray(response.nodes)) {
+        return {
+          agentId: input.agentId,
+          format: "dbt",
+          nodes: response.nodes,
+          edges: response.edges || [],
+          warnings: response.warnings || [],
+          suggestions: response.suggestions || [],
+          metadata: {
+            confidence: 0.95,
+            parseErrors: [],
+            truncated: false,
+            durationMs: Date.now() - startTime,
+          }
+        };
+      }
+    } catch (err: any) {
+      parseErrors.push(`LLM Agentic analysis failed: ${err.message}. Falling back to rule engine.`);
+    }
+  }
 
   for (const file of input.files) {
     try {

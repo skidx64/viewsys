@@ -35,21 +35,65 @@ export function orchestrate(
   const springbootFiles: AgentFile[] = [];
   const nestjsFiles: AgentFile[] = [];
   const railsFiles: AgentFile[] = [];
+  const frontendFiles: AgentFile[] = [];
+  const cicdFiles: AgentFile[] = [];
+  const testingFiles: AgentFile[] = [];
+  const observabilityFiles: AgentFile[] = [];
+  const integrationsFiles: AgentFile[] = [];
+  const documentationFiles: AgentFile[] = [];
 
   for (const file of files) {
     let format = file.format || "auto";
 
     if (format === "auto") {
       const ext = file.filename.split(".").pop()?.toLowerCase();
-      if (file.filename === "composer.json") {
+      
+      // Check custom patterns first
+      if (file.filename.includes(".github/workflows") || file.filename.includes("Jenkinsfile") || file.filename.includes(".gitlab-ci.yml")) {
+        format = "cicd";
+      } else if (file.filename.includes(".test.") || file.filename.includes(".spec.") || file.filename.includes("tests/") || file.filename.includes("test/")) {
+        format = "testing";
+      } else if (file.filename.includes("logger") || file.filename.includes("logback.xml") || file.filename.includes("log4j")) {
+        format = "observability";
+      } else if (file.content.includes("stripe") || file.content.includes("twilio") || file.content.includes("sendgrid") || file.content.includes("slack")) {
+        format = "integrations";
+      } else if (file.filename.includes("swagger") || file.filename.includes("openapi") || file.filename.includes("README.md")) {
+        format = "documentation";
+      } else if (file.filename.includes("App.tsx") || file.filename.includes("App.jsx") || file.filename.includes("index.html") || file.content.includes("React") || file.content.includes("ReactDOM")) {
+        format = "frontend";
+      } else if (file.filename === "composer.json") {
         format = "laravel";
       } else if (file.filename === "Gemfile") {
         format = "rails";
       } else if (file.filename === "package.json") {
         if (file.content.includes("@nestjs/")) {
           format = "nestjs";
-        } else if (file.content.includes("express")) {
+        } else if (file.content.includes("express") || file.content.includes("koa") || file.content.includes("fastify") || file.content.includes("hapi")) {
           format = "express";
+        } else if (
+          file.content.includes("react") ||
+          file.content.includes("next") ||
+          file.content.includes("vue") ||
+          file.content.includes("angular") ||
+          file.content.includes("svelte") ||
+          file.content.includes("solid-js") ||
+          file.content.includes("vite") ||
+          file.content.includes("webpack")
+        ) {
+          format = "frontend";
+        } else {
+          format = "unknown";
+        }
+      } else if (file.filename === "requirements.txt" || file.filename === "pyproject.toml" || file.filename === "Pipfile") {
+        if (file.content.includes("django") || file.content.includes("Django")) {
+          format = "django";
+        } else if (
+          file.content.includes("flask") ||
+          file.content.includes("Flask") ||
+          file.content.includes("fastapi") ||
+          file.content.includes("FastAPI")
+        ) {
+          format = "django";
         } else {
           format = "unknown";
         }
@@ -266,6 +310,18 @@ export function orchestrate(
         content: file.content,
         ir: {},
       });
+    } else if (format === "frontend") {
+      frontendFiles.push({ filename: file.filename, format: "frontend", content: file.content, ir: {} });
+    } else if (format === "cicd") {
+      cicdFiles.push({ filename: file.filename, format: "cicd", content: file.content, ir: {} });
+    } else if (format === "testing") {
+      testingFiles.push({ filename: file.filename, format: "testing", content: file.content, ir: {} });
+    } else if (format === "observability") {
+      observabilityFiles.push({ filename: file.filename, format: "observability", content: file.content, ir: {} });
+    } else if (format === "integrations") {
+      integrationsFiles.push({ filename: file.filename, format: "integrations", content: file.content, ir: {} });
+    } else if (format === "documentation") {
+      documentationFiles.push({ filename: file.filename, format: "documentation", content: file.content, ir: {} });
     }
   }
 
@@ -428,6 +484,25 @@ export function orchestrate(
       format: "rails",
       files: railsFiles,
     });
+  }
+
+  if (frontendFiles.length > 0) {
+    plan.routes.push({ agentId: "frontend-parser-v1", format: "frontend", files: frontendFiles });
+  }
+  if (cicdFiles.length > 0) {
+    plan.routes.push({ agentId: "cicd-parser-v1", format: "cicd", files: cicdFiles });
+  }
+  if (testingFiles.length > 0) {
+    plan.routes.push({ agentId: "testing-parser-v1", format: "testing", files: testingFiles });
+  }
+  if (observabilityFiles.length > 0) {
+    plan.routes.push({ agentId: "observability-parser-v1", format: "observability", files: observabilityFiles });
+  }
+  if (integrationsFiles.length > 0) {
+    plan.routes.push({ agentId: "integrations-parser-v1", format: "integrations", files: integrationsFiles });
+  }
+  if (documentationFiles.length > 0) {
+    plan.routes.push({ agentId: "documentation-parser-v1", format: "documentation", files: documentationFiles });
   }
 
   return plan;

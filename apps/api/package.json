@@ -9,7 +9,7 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@topos/shared": "*",
+    "@topos/shared": "workspace:*",
     "cors": "^2.8.5",
     "express": "^4.19.2",
     "js-yaml": "^4.1.1"

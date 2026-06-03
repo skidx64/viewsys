@@ -4,20 +4,26 @@ import path from "path";
 import fs from "fs";
 import { DiagramData, AgentSummary, AgentOutput } from "@topos/shared";
 import { orchestrate } from "./orchestrator";
-import { runTerraformAgent } from "./agents/terraformAgent";
-import { runKubernetesAgent } from "./agents/kubernetesAgent";
-import { runDockerAgent } from "./agents/dockerAgent";
-import { runCloudFormationAgent } from "./agents/cloudformationAgent";
-import { runPulumiAgent } from "./agents/pulumiAgent";
-import { runCDKAgent } from "./agents/cdkAgent";
-import { runAnsibleAgent } from "./agents/ansibleAgent";
-import { runHelmAgent } from "./agents/helmAgent";
-import { runAirflowAgent } from "./agents/airflowAgent";
-import { runDBTAgent } from "./agents/dbtAgent";
-import { runSparkAgent } from "./agents/sparkAgent";
-import { runGlueAgent } from "./agents/glueAgent";
-import { runFlinkAgent } from "./agents/flinkAgent";
-import { runRequestFlowAgent } from "./agents/requestFlowAgent";
+import { runTerraformParser } from "./parsers/infrastructure/terraformParser";
+import { runKubernetesParser } from "./parsers/infrastructure/kubernetesParser";
+import { runDockerParser } from "./parsers/infrastructure/dockerParser";
+import { runCloudFormationParser } from "./parsers/infrastructure/cloudformationParser";
+import { runPulumiParser } from "./parsers/infrastructure/pulumiParser";
+import { runCDKParser } from "./parsers/infrastructure/cdkParser";
+import { runAnsibleParser } from "./parsers/infrastructure/ansibleParser";
+import { runHelmParser } from "./parsers/infrastructure/helmParser";
+import { runAirflowParser } from "./parsers/data/airflowParser";
+import { runDBTParser } from "./parsers/data/dbtParser";
+import { runSparkParser } from "./parsers/data/sparkParser";
+import { runGlueParser } from "./parsers/data/glueParser";
+import { runFlinkParser } from "./parsers/data/flinkParser";
+import { runRequestFlowParser } from "./parsers/networking/requestFlowParser";
+import { runFrontendParser } from "./parsers/frontend/frontendParser";
+import { runCICDParser } from "./parsers/cicd/cicdParser";
+import { runTestingParser } from "./parsers/testing/testingParser";
+import { runObservabilityParser } from "./parsers/observability/observabilityParser";
+import { runIntegrationsParser } from "./parsers/integrations/integrationsParser";
+import { runDocumentationParser } from "./parsers/documentation/documentationParser";
 import { getCacheKey, getCachedOutput, setCachedOutput } from "./cache";
 import { synthesize } from "./synthesis";
 import { applyRemediation } from "./remediator";
@@ -31,7 +37,24 @@ async function performAnalysis(files: any[], options: any = {}) {
   const plan = orchestrate(files, options);
 
   if (plan.routes.length === 0) {
-    throw new Error("Could not detect any supported file formats.");
+    return {
+      title: "No Supported Components Found",
+      fileType: "mixed" as any,
+      diagramType: "mixed" as any,
+      nodes: [],
+      edges: [],
+      warnings: [],
+      suggestions: [],
+      agents: [],
+      metadata: {
+        sourceFiles: files.map((f: any) => f.filename),
+        totalResources: 0,
+        cloudProvider: "on-prem" as any,
+        analysisVersion: "1.0.0",
+        durationMs: Date.now() - startTime,
+        partialResults: false,
+      },
+    };
   }
 
   const agentPromises = plan.routes.map(async (route) => {
@@ -39,6 +62,9 @@ async function performAnalysis(files: any[], options: any = {}) {
       maxNodes: options.maxNodes ?? 14,
       minSeverity: options.minSeverity ?? "low",
       includeOptimizations: options.includeOptimizations ?? true,
+      toposMode: options.toposMode ?? "regular",
+      geminiKey: options.geminiKey,
+      anthropicKey: options.anthropicKey,
     };
     const agentInput = {
       agentId: route.agentId,
@@ -48,7 +74,7 @@ async function performAnalysis(files: any[], options: any = {}) {
       sessionId: "session-" + Math.random().toString(36).substring(7),
     };
 
-    const cacheKey = getCacheKey(route.agentId, route.files);
+    const cacheKey = getCacheKey(route.agentId, route.files, options.toposMode);
     const cached = getCachedOutput(cacheKey);
     if (cached) {
       console.log(`Cache HIT: Reusing cached analysis for ${route.agentId}`);
@@ -58,33 +84,45 @@ async function performAnalysis(files: any[], options: any = {}) {
     console.log(`Cache MISS: Running analysis for ${route.agentId}`);
     let output: AgentOutput;
     if (route.agentId === "terraform-agent-v1") {
-      output = await runTerraformAgent(agentInput);
+      output = await runTerraformParser(agentInput);
     } else if (route.agentId === "kubernetes-agent") {
-      output = await runKubernetesAgent(agentInput);
+      output = await runKubernetesParser(agentInput);
     } else if (route.agentId === "docker-compose-agent") {
-      output = await runDockerAgent(agentInput);
+      output = await runDockerParser(agentInput);
     } else if (route.agentId === "cloudformation-agent") {
-      output = await runCloudFormationAgent(agentInput);
+      output = await runCloudFormationParser(agentInput);
     } else if (route.agentId === "pulumi-agent-v1") {
-      output = await runPulumiAgent(agentInput);
+      output = await runPulumiParser(agentInput);
     } else if (route.agentId === "cdk-agent-v1") {
-      output = await runCDKAgent(agentInput);
+      output = await runCDKParser(agentInput);
     } else if (route.agentId === "ansible-agent-v1") {
-      output = await runAnsibleAgent(agentInput);
+      output = await runAnsibleParser(agentInput);
     } else if (route.agentId === "helm-agent-v1") {
-      output = await runHelmAgent(agentInput);
+      output = await runHelmParser(agentInput);
     } else if (route.agentId === "airflow-agent-v1") {
-      output = await runAirflowAgent(agentInput);
+      output = await runAirflowParser(agentInput);
     } else if (route.agentId === "dbt-agent-v1") {
-      output = await runDBTAgent(agentInput);
+      output = await runDBTParser(agentInput);
     } else if (route.agentId === "spark-agent-v1") {
-      output = await runSparkAgent(agentInput);
+      output = await runSparkParser(agentInput);
     } else if (route.agentId === "glue-agent-v1") {
-      output = await runGlueAgent(agentInput);
+      output = await runGlueParser(agentInput);
     } else if (route.agentId === "flink-agent-v1") {
-      output = await runFlinkAgent(agentInput);
+      output = await runFlinkParser(agentInput);
     } else if (route.agentId === "request-flow-agent") {
-      output = await runRequestFlowAgent(agentInput);
+      output = await runRequestFlowParser(agentInput);
+    } else if (route.agentId === "frontend-parser-v1") {
+      output = await runFrontendParser(agentInput);
+    } else if (route.agentId === "cicd-parser-v1") {
+      output = await runCICDParser(agentInput);
+    } else if (route.agentId === "testing-parser-v1") {
+      output = await runTestingParser(agentInput);
+    } else if (route.agentId === "observability-parser-v1") {
+      output = await runObservabilityParser(agentInput);
+    } else if (route.agentId === "integrations-parser-v1") {
+      output = await runIntegrationsParser(agentInput);
+    } else if (route.agentId === "documentation-parser-v1") {
+      output = await runDocumentationParser(agentInput);
     } else {
       throw new Error(`Agent ${route.agentId} not implemented`);
     }
@@ -98,7 +136,22 @@ async function performAnalysis(files: any[], options: any = {}) {
   const rulesFile = files.find((f: any) => f.filename === "topos-rules.yaml" || f.filename === "topos-rules.yml");
   const customRulesYaml = rulesFile?.content;
   const sourceFiles = files.map((f: any) => f.filename);
-  return synthesize(agentOutputs, sourceFiles, overallDurationMs, customRulesYaml);
+  
+  const diagramData = synthesize(agentOutputs, sourceFiles, overallDurationMs, customRulesYaml);
+  diagramData.metadata.analysisMode = options.toposMode ?? "regular";
+  const agenticWarnings: string[] = [];
+  agentOutputs.forEach((output) => {
+    if (options.toposMode === "agentic" && output.metadata.confidence < 0.9) {
+      const details = output.metadata.parseErrors && output.metadata.parseErrors.length > 0
+        ? `: ${output.metadata.parseErrors.join("; ")}`
+        : " (missing keys or API failure)";
+      agenticWarnings.push(`Agent ${output.agentId} fell back to regular parsing${details}`);
+    }
+  });
+  if (agenticWarnings.length > 0) {
+    diagramData.metadata.agenticWarnings = agenticWarnings;
+  }
+  return diagramData;
 }
 
 app.use(cors());
@@ -348,7 +401,16 @@ app.post("/v1/analyze", async (req: Request, res: Response) => {
   }
 
   try {
-    const diagramData = await performAnalysis(files, options);
+    const toposMode = (req.headers["x-topos-mode"] || options.toposMode || "regular") as "regular" | "agentic";
+    const geminiKey = (req.headers["x-gemini-key"] || options.geminiKey || process.env.GEMINI_API_KEY) as string | undefined;
+    const anthropicKey = (req.headers["x-anthropic-key"] || options.anthropicKey || process.env.ANTHROPIC_API_KEY) as string | undefined;
+
+    const diagramData = await performAnalysis(files, {
+      ...options,
+      toposMode,
+      geminiKey,
+      anthropicKey,
+    });
 
     res.json({
       success: true,
@@ -434,6 +496,7 @@ function getGitModifiedFiles(workspaceDir: string): string[] {
     const resolvedWorkspace = path.resolve(workspaceDir);
     const isFile = fs.existsSync(resolvedWorkspace) && fs.statSync(resolvedWorkspace).isFile();
     const cwd = isFile ? path.dirname(resolvedWorkspace) : resolvedWorkspace;
+    const gitRoot = execSync("git rev-parse --show-toplevel", { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     const output = execSync("git status --porcelain", { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] });
     const files = new Set<string>();
     output.split("\n").forEach((line: string) => {
@@ -441,7 +504,6 @@ function getGitModifiedFiles(workspaceDir: string): string[] {
       if (!trimmed) return;
       const gitPath = trimmed.substring(3).replace(/^"|"$/g, "").trim();
       if (gitPath) {
-        const gitRoot = execSync("git rev-parse --show-toplevel", { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
         const absPath = path.resolve(gitRoot, gitPath);
         const relToWorkspace = isFile 
           ? path.basename(absPath) 
@@ -457,7 +519,8 @@ function getGitModifiedFiles(workspaceDir: string): string[] {
 
 // --- Get Workspace Analysis ---
 app.get("/v1/workspace", async (req: Request, res: Response) => {
-  const workspaceDir = process.env.TOPOS_WORKSPACE_PATH || process.cwd();
+  const queryWorkspace = req.query.workspace as string;
+  const workspaceDir = queryWorkspace || process.env.TOPOS_WORKSPACE_PATH || process.cwd();
   console.log(`GET /v1/workspace: Scanning codebase at ${workspaceDir}`);
 
   try {
@@ -492,10 +555,17 @@ app.get("/v1/workspace", async (req: Request, res: Response) => {
       });
     }
 
+    const toposMode = (req.headers["x-topos-mode"] || "regular") as "regular" | "agentic";
+    const geminiKey = (req.headers["x-gemini-key"] || process.env.GEMINI_API_KEY) as string | undefined;
+    const anthropicKey = (req.headers["x-anthropic-key"] || process.env.ANTHROPIC_API_KEY) as string | undefined;
+
     const diagramData = await performAnalysis(filesPayload, {
       maxNodes: 50,
       minSeverity: "low",
       includeOptimizations: true,
+      toposMode,
+      geminiKey,
+      anthropicKey,
     });
 
     const modifiedFiles = getGitModifiedFiles(workspaceDir);
@@ -644,7 +714,20 @@ app.get("/v1/watch", (req: Request, res: Response) => {
   res.setHeader("Connection", "keep-alive");
   res.flushHeaders();
 
-  registerSseClient(res);
+  const toposMode = (req.query.mode || "regular") as "regular" | "agentic";
+  const geminiKey = req.query.geminiKey as string | undefined;
+  const anthropicKey = req.query.anthropicKey as string | undefined;
+
+  registerSseClient(res, { toposMode, geminiKey, anthropicKey });
+
+  const queryWorkspace = req.query.workspace as string;
+  if (queryWorkspace && fs.existsSync(queryWorkspace)) {
+    let watchDir = queryWorkspace;
+    if (fs.statSync(watchDir).isFile()) {
+      watchDir = path.dirname(watchDir);
+    }
+    setupWatcher(watchDir);
+  }
 
   req.on("close", () => {
     removeSseClient(res);

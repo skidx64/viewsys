@@ -63,6 +63,9 @@ export interface AgentInput {
     maxNodes: number;
     minSeverity: Severity;
     includeOptimizations: boolean;
+    toposMode?: "regular" | "agentic";
+    geminiKey?: string;
+    anthropicKey?: string;
   };
   sessionId: string;
 }
@@ -75,6 +78,11 @@ export interface AgentNode {
   suggestedX: number;
   suggestedY: number;
   sourceRef: string;
+  description?: string;
+  framework?: string;
+  designPatterns?: string[];
+  dbOrms?: string[];
+  authSecurity?: string[];
 }
 
 export interface AgentEdge {
@@ -142,6 +150,11 @@ export interface DiagramNode {
   agentId: string;
   sourceRef: string;
   isUserPlaced?: boolean;
+  description?: string;
+  framework?: string;
+  designPatterns?: string[];
+  dbOrms?: string[];
+  authSecurity?: string[];
 }
 
 export interface DiagramEdge {
@@ -209,6 +222,8 @@ export interface DiagramData {
     cachedAt?: string;
     partialResults: boolean;
     modifiedFiles?: string[];
+    analysisMode?: "regular" | "agentic";
+    agenticWarnings?: string[];
   };
 }
 

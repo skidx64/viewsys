@@ -19,26 +19,37 @@ function getColumnX(category: NodeCategory): number {
     case "ingress":
       return 100;
     case "network":
-      return 260;
+      return 460;
     case "compute":
     case "container":
     case "service":
     case "namespace":
-      return 440;
+      return 820;
     case "database":
     case "storage":
     case "queue":
     case "source":
     case "sink":
-      return 620;
+      return 1180;
     case "monitor":
     case "security":
     case "external":
     case "alert":
-      return 800;
+      return 1540;
     default:
-      return 440;
+      return 820;
   }
+}
+
+function getTier(agentId: string): "infrastructure" | "pipeline" | "request-flow" {
+  const id = agentId.toLowerCase();
+  if (id.includes("airflow") || id.includes("dbt") || id.includes("spark") || id.includes("glue") || id.includes("flink")) {
+    return "pipeline";
+  }
+  if (id.includes("request-flow")) {
+    return "request-flow";
+  }
+  return "infrastructure";
 }
 
 /**
@@ -57,12 +68,25 @@ export function synthesize(
   const suggestions: OptimizationSuggestion[] = [];
   const agents: AgentSummary[] = [];
 
-  let currentYOffset = 60;
+  const tierYOffsets: Record<"infrastructure" | "pipeline" | "request-flow", number> = {
+    "infrastructure": 60,
+    "pipeline": 60,
+    "request-flow": 60,
+  };
+
+  const tierXOffsets: Record<"infrastructure" | "pipeline" | "request-flow", number> = {
+    "infrastructure": 0,
+    "pipeline": 2000,
+    "request-flow": 4000,
+  };
 
   for (const output of agentOutputs) {
     const format = output.format;
     const prefix = `${format}-`;
     const formatNodes: string[] = [];
+    const tier = getTier(output.agentId);
+    const currentYOffset = tierYOffsets[tier];
+    const xOffset = tierXOffsets[tier];
 
     // Track vertical positions (Y) per column to avoid overlaps
     const columnNodeCounts = new Map<number, number>();
@@ -71,7 +95,7 @@ export function synthesize(
     // 1. Process Nodes & calculate layout
     for (const node of output.nodes) {
       const globalId = `${prefix}${node.id}`;
-      const cx = getColumnX(node.category);
+      const cx = getColumnX(node.category) + xOffset;
       
       // Calculate Y coordinate based on column density within this format's swimlane
       const currentCount = columnNodeCounts.get(cx) || 0;
@@ -91,6 +115,11 @@ export function synthesize(
         y: cy,
         agentId: output.agentId,
         sourceRef: node.sourceRef,
+        description: node.description,
+        framework: node.framework,
+        designPatterns: node.designPatterns,
+        dbOrms: node.dbOrms,
+        authSecurity: node.authSecurity,
       });
 
       formatNodes.push(globalId);
@@ -192,8 +221,8 @@ export function synthesize(
       confidence: output.metadata.confidence,
     });
 
-    // Advance Y offset for the next swimlane
-    currentYOffset = formatMaxY + 120;
+    // Advance Y offset for the next swimlane within this tier
+    tierYOffsets[tier] = formatMaxY + 120;
   }
 
   // 7. Resolve Cross-Agent / Cross-File dependencies
@@ -258,6 +287,34 @@ export function synthesize(
     }
   }
 
+  // 7.5 Cross-Layer Security & Auth correlation rules
+  const hasFrontendInsecureToken = warnings.some(w => w.ruleId === "FE-001");
+  const hasDBInstance = nodes.some(n => n.id.includes("db") || n.id.includes("rds") || n.id.includes("postgres") || n.id.includes("mysql"));
+  if (hasFrontendInsecureToken && hasDBInstance) {
+    warnings.push({
+      ruleId: "SEC-COR-001",
+      severity: "high",
+      title: "Cross-Layer Vulnerability: Insecure Frontend Token storage with Backend DB access",
+      detail: "Application stores authentication tokens in localStorage on the Frontend while referencing a backend database. Under an XSS compromise, attackers can query backend DB services directly.",
+      sourceRef: "cross-layer-analysis",
+      nodeIds: nodes.filter(n => n.id.includes("auth") || n.id.includes("db") || n.id.includes("rds")).map(n => n.id),
+      agentId: "cross-layer-analyzer"
+    });
+  }
+
+  const hasInsecureHttp = warnings.some(w => w.ruleId === "FE-002");
+  if (hasInsecureHttp) {
+    warnings.push({
+      ruleId: "SEC-COR-002",
+      severity: "critical",
+      title: "Cross-Layer Security Alert: Plain-text HTTP protocol used between layers",
+      detail: "Frontend requests travel over unencrypted HTTP, violating secure transport guidelines for Backend Services and cloud API Network Gateways.",
+      sourceRef: "cross-layer-analysis",
+      nodeIds: nodes.filter(n => n.id.includes("api") || n.id.includes("gateway") || n.id.includes("ingress")).map(n => n.id),
+      agentId: "cross-layer-analyzer"
+    });
+  }
+
   // 8. Apply local custom rules if present
   if (customRulesYaml) {
     const customWarnings = applyCustomRules(customRulesYaml, nodes);
@@ -273,6 +330,60 @@ export function synthesize(
     return true;
   });
 
+  // Determine overall cloud provider for metadata
+  let awsCount = 0;
+  let gcpCount = 0;
+  let azureCount = 0;
+
+  for (const node of nodes) {
+    const label = (node.label || "").toLowerCase();
+    const sublabel = (node.sublabel || "").toLowerCase();
+    const id = (node.id || "").toLowerCase();
+    const agentId = (node.agentId || "").toLowerCase();
+    const sourceRef = (node.sourceRef || "").toLowerCase();
+
+    if (
+      label.includes("gcp") || sublabel.includes("gcp") || id.includes("gcp") ||
+      label.includes("google") || sublabel.includes("google") ||
+      label.includes("gcs") || label.includes("bigquery") || label.includes("gke") ||
+      sublabel.includes("gcs") || sublabel.includes("bigquery") || sublabel.includes("gke") ||
+      sourceRef.includes("google") || sourceRef.includes("gcp") ||
+      agentId.includes("gcp")
+    ) {
+      gcpCount++;
+    } else if (
+      label.includes("azure") || sublabel.includes("azure") || id.includes("azure") ||
+      label.includes("microsoft") || label.includes("aks") ||
+      sublabel.includes("aks") ||
+      sourceRef.includes("azure") || agentId.includes("azure")
+    ) {
+      azureCount++;
+    } else if (
+      label.includes("aws") || sublabel.includes("aws") || id.includes("aws") ||
+      label.includes("amazon") || sublabel.includes("amazon") ||
+      label.includes("s3") || label.includes("rds") || label.includes("vpc") ||
+      label.includes("lambda") || label.includes("dynamodb") ||
+      agentId.includes("cloudformation") || agentId.includes("cdk") || agentId.includes("glue") ||
+      sourceRef.includes("aws") || sourceRef.includes("amazon") || sourceRef.includes("s3")
+    ) {
+      awsCount++;
+    }
+  }
+
+  let finalCloudProvider: "aws" | "gcp" | "azure" | "multi" | "on-prem" = "aws";
+  const activeProviders = [];
+  if (awsCount > 0) activeProviders.push("aws");
+  if (gcpCount > 0) activeProviders.push("gcp");
+  if (azureCount > 0) activeProviders.push("azure");
+
+  if (activeProviders.length > 1) {
+    finalCloudProvider = "multi";
+  } else if (activeProviders.length === 1) {
+    finalCloudProvider = activeProviders[0] as any;
+  } else {
+    finalCloudProvider = "on-prem";
+  }
+
   return {
     title: agentOutputs.length === 1 ? `${agentOutputs[0].format.toUpperCase()} Diagram` : "Synthesized Architecture",
     fileType: agentOutputs.length === 1 ? agentOutputs[0].format as any : "mixed",
@@ -286,7 +397,7 @@ export function synthesize(
     metadata: {
       sourceFiles,
       totalResources: nodes.length,
-      cloudProvider: "aws", // Default to AWS for current specialist
+      cloudProvider: finalCloudProvider,
       analysisVersion: "1.0.0",
       durationMs: overallDurationMs,
       partialResults: false,

@@ -22,8 +22,12 @@ import {
   ArrowUp,
   Globe,
   HelpCircle,
+  Play,
+  Cpu,
+  FileText,
 } from "lucide-react";
 import { DiagramData } from "@topos/shared";
+import { GIFEncoder, quantize, applyPalette } from "gifenc";
 
 // Category Icons Mapping
 const CATEGORY_ICONS: Record<string, React.ComponentType<any>> = {
@@ -40,6 +44,26 @@ const CATEGORY_ICONS: Record<string, React.ComponentType<any>> = {
   sink: ArrowDown,
   external: Globe,
   transform: Sparkles,
+  service: Server,
+  namespace: Boxes,
+  alert: AlertTriangle,
+};
+
+const getTier = (agentId: string): "infrastructure" | "pipeline" | "request-flow" => {
+  const id = agentId.toLowerCase();
+  if (id.includes("airflow") || id.includes("dbt") || id.includes("spark") || id.includes("glue") || id.includes("flink")) {
+    return "pipeline";
+  }
+  if (id.includes("request-flow")) {
+    return "request-flow";
+  }
+  return "infrastructure";
+};
+
+const tierXOffsets: Record<"infrastructure" | "pipeline" | "request-flow", number> = {
+  "infrastructure": 0,
+  "pipeline": 2000,
+  "request-flow": 4000,
 };
 
 // SVG Branded Tool Logos
@@ -162,19 +186,171 @@ const CATEGORY_COLORS: Record<string, { bg: string; border: string; text: string
   external: { bg: "#1a1a1a", border: "#566573", text: "#abb2b9", icon: "◇" },
 };
 
+const getRichNodeDetails = (node: any) => {
+  let description = node.description || "";
+  let framework = node.framework || "";
+  let designPatterns = node.designPatterns || [];
+  let dbOrms = node.dbOrms || [];
+  let authSecurity = node.authSecurity || [];
+
+  // Fallback parsing from sublabel
+  if (!framework && node.sublabel) {
+    const parts = node.sublabel.split("|").map((p: string) => p.trim());
+    parts.forEach((part: string) => {
+      const lower = part.toLowerCase();
+      // Framework detection
+      if (
+        lower.includes("react") ||
+        lower.includes("next.js") ||
+        lower.includes("nextjs") ||
+        lower.includes("vue") ||
+        lower.includes("angular") ||
+        lower.includes("svelte") ||
+        lower.includes("solid") ||
+        lower.includes("express") ||
+        lower.includes("nestjs") ||
+        lower.includes("koa") ||
+        lower.includes("fastify") ||
+        lower.includes("django") ||
+        lower.includes("flask") ||
+        lower.includes("fastapi") ||
+        lower.includes("spring boot") ||
+        lower.includes("rails") ||
+        lower.includes("laravel")
+      ) {
+        if (!framework) framework = part;
+      }
+      // ORM / Data / State / Fetching
+      else if (
+        lower.includes("sequelize") ||
+        lower.includes("typeorm") ||
+        lower.includes("prisma") ||
+        lower.includes("mongoose") ||
+        lower.includes("eloquent") ||
+        lower.includes("active record") ||
+        lower.includes("activerecord") ||
+        lower.includes("hibernate") ||
+        lower.includes("jpa") ||
+        lower.includes("redux") ||
+        lower.includes("zustand") ||
+        lower.includes("recoil") ||
+        lower.includes("pinia") ||
+        lower.includes("mobx") ||
+        lower.includes("query") ||
+        lower.includes("swr") ||
+        lower.includes("apollo") ||
+        lower.includes("axios") ||
+        lower.includes("postgres") ||
+        lower.includes("mysql") ||
+        lower.includes("sqlite") ||
+        lower.includes("mongodb") ||
+        lower.includes("redis")
+      ) {
+        if (!dbOrms.includes(part)) dbOrms.push(part);
+      }
+      // Auth & Security
+      else if (
+        lower.includes("jwt") ||
+        lower.includes("session") ||
+        lower.includes("passport") ||
+        lower.includes("oauth") ||
+        lower.includes("saml") ||
+        lower.includes("bcrypt") ||
+        lower.includes("argon") ||
+        lower.includes("helmet") ||
+        lower.includes("cors") ||
+        lower.includes("auth") ||
+        lower.includes("security")
+      ) {
+        if (!authSecurity.includes(part)) authSecurity.push(part);
+      }
+      // Design Pattern
+      else if (
+        lower.includes("mvc") ||
+        lower.includes("di") ||
+        lower.includes("injection") ||
+        lower.includes("repository") ||
+        lower.includes("factory") ||
+        lower.includes("singleton") ||
+        lower.includes("observer") ||
+        lower.includes("event") ||
+        lower.includes("middleware") ||
+        lower.includes("clean") ||
+        lower.includes("hexagonal") ||
+        lower.includes("cqrs") ||
+        lower.includes("routing")
+      ) {
+        if (!designPatterns.includes(part)) designPatterns.push(part);
+      }
+      // Catch-all/Default details as pattern or library
+      else if (part && part.length > 2) {
+        if (!designPatterns.includes(part)) designPatterns.push(part);
+      }
+    });
+  }
+
+  if (!description) {
+    const categoryLabel = node.category.charAt(0).toUpperCase() + node.category.slice(1);
+    if (framework) {
+      description = `${framework}-powered ${categoryLabel} component representing '${node.label}' in the architecture.`;
+    } else {
+      description = `${categoryLabel} component representing '${node.label}' in the system topology.`;
+    }
+  }
+
+  return {
+    description,
+    framework,
+    designPatterns: Array.from(new Set(designPatterns)) as string[],
+    dbOrms: Array.from(new Set(dbOrms)) as string[],
+    authSecurity: Array.from(new Set(authSecurity)) as string[],
+  };
+};
+
 export default function App() {
   const [diagram, setDiagram] = useState<DiagramData | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"warnings" | "suggestions">("warnings");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [apiHealth, setApiHealth] = useState<{ status: string } | null>(null);
-  const [agents, setAgents] = useState<any[]>([]);
+  const [isServerOffline, setIsServerOffline] = useState(false);
+
   const [expandedWarningId, setExpandedWarningId] = useState<string | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+
+  const [toposMode, setToposMode] = useState<"regular" | "agentic">("regular");
+  const [geminiKey, setGeminiKey] = useState(() => localStorage.getItem("geminiKey") || "");
+  const [anthropicKey, setAnthropicKey] = useState(() => localStorage.getItem("anthropicKey") || "");
+
+  useEffect(() => {
+    localStorage.setItem("toposMode", toposMode);
+  }, [toposMode]);
+
+  useEffect(() => {
+    localStorage.setItem("geminiKey", geminiKey);
+  }, [geminiKey]);
+
+  useEffect(() => {
+    localStorage.setItem("anthropicKey", anthropicKey);
+  }, [anthropicKey]);
+
+  const getHeaders = () => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    headers["x-topos-mode"] = toposMode;
+    if (geminiKey) headers["x-gemini-key"] = geminiKey;
+    if (anthropicKey) headers["x-anthropic-key"] = anthropicKey;
+    return headers;
+  };
 
   // DRAGGED COORDINATES
   const [userCoords, setUserCoords] = useState<Record<string, { x: number; y: number }>>({});
+  const [draggedGroupId, setDraggedGroupId] = useState<string | null>(null);
+  const groupDragStartCoords = useRef<Record<string, { x: number; y: number }>>({});
+  const groupDragStartMouse = useRef({ x: 0, y: 0 });
+  const [isDraggingMinimap, setIsDraggingMinimap] = useState(false);
 
-  const [selectedTiers, setSelectedTiers] = useState<string[]>(["infrastructure", "pipeline", "request-flow"]);
+  const ALL_TIERS = ["frontend","backend","security","data","networking","testing","observability","cicd","deployment","infrastructure","notifications","documentation"];
+  const [selectedTiers, setSelectedTiers] = useState<string[]>([...ALL_TIERS]);
   const [searchQuery, setSearchQuery] = useState("");
   const [tourStepIndex, setTourStepIndex] = useState<number | null>(null);
   const [tourSteps, setTourSteps] = useState<any[]>([]);
@@ -241,7 +417,7 @@ export default function App() {
     });
 
     const steps = sorted.map((node) => {
-      let stepDesc = `Part of the ${getNodeTier(node.agentId)} layer. `;
+      let stepDesc = `Part of the ${getNodeTier(node)} layer. `;
       if (node.category === "ingress") {
         stepDesc += "This is an ingress point that accepts external requests and routes them into your system.";
       } else if (node.category === "network" || node.category === "security") {
@@ -318,37 +494,231 @@ export default function App() {
     setTourStepIndex(null);
     setTourSteps([]);
     setSelectedNodeId(null);
-    setPan({ x: 0, y: 0 });
-    setZoom(1);
+    fitToScreen();
   };
 
-  const getNodeTier = (agentId: string): string => {
-    const id = agentId.toLowerCase();
-    if (id.includes("airflow") || id.includes("dbt") || id.includes("spark") || id.includes("glue") || id.includes("flink")) {
-      return "pipeline";
+  const getOrthogonalPath = (sx: number, sy: number, tx: number, ty: number) => {
+    if (Math.abs(ty - sy) < 1) {
+      return `M ${sx} ${sy} L ${tx} ${ty}`;
     }
-    if (id.includes("request-flow")) {
-      return "request-flow";
+
+    const mx = sx + (tx - sx) / 2;
+    const dy = ty - sy;
+    const dx = tx - sx;
+    
+    const r = Math.min(12, Math.abs(dx) / 2, Math.abs(dy) / 2);
+    
+    const signX = dx >= 0 ? 1 : -1;
+    const signY = dy >= 0 ? 1 : -1;
+    
+    const rSignX = r * signX;
+    const rSignY = r * signY;
+    
+    const p1x = mx - rSignX;
+    const p1y = sy;
+    
+    const p2x = mx;
+    const p2y = sy + rSignY;
+    
+    const p3x = mx;
+    const p3y = ty - rSignY;
+    
+    const p4x = mx + rSignX;
+    const p4y = ty;
+    
+    return `M ${sx} ${sy} L ${p1x} ${p1y} Q ${mx} ${p1y}, ${p2x} ${p2y} L ${p3x} ${p3y} Q ${mx} ${p4y}, ${p4x} ${p4y} L ${tx} ${ty}`;
+  };
+
+  const getNodeTier = (node: any): string => {
+    if (!node) return "infrastructure";
+    const category = (node.category || "").toLowerCase();
+    const label = (node.label || "").toLowerCase();
+    const sublabel = (node.sublabel || "").toLowerCase();
+    const agentId = (node.agentId || node.parserId || "").toLowerCase();
+
+    if (label.includes("config.ru") || label.includes("settings.py") || label.includes("package.json") || label.includes("pom.xml") || label.includes("build.gradle") || sublabel.includes("onboarding") || sublabel.includes("spec") || sublabel.includes("config")) {
+      return "documentation";
+    }
+    if (label.includes("notification") || label.includes("ses") || label.includes("twilio") || label.includes("sendgrid") || label.includes("slack") || label.includes("stripe") || sublabel.includes("webhook") || sublabel.includes("integration")) {
+      return "notifications";
+    }
+    if (label.includes("test") || sublabel.includes("test") || label.includes("jest") || label.includes("pytest") || label.includes("junit") || sublabel.includes("assurance")) {
+      return "testing";
+    }
+    if (category === "monitor" || category === "alert" || label.includes("cloudwatch") || label.includes("prometheus") || label.includes("grafana") || label.includes("datadog") || label.includes("logging") || label.includes("alert")) {
+      return "observability";
+    }
+    if (label.includes("github actions") || label.includes("pipeline") || label.includes("cicd") || label.includes("jenkins") || label.includes("codepipeline") || agentId.includes("airflow")) {
+      return "cicd";
+    }
+    if (category === "security" || label.includes("iam") || label.includes("cognito") || label.includes("auth0") || label.includes("key") || label.includes("secret") || label.includes("kms") || label.includes("vault") || label.includes("csurf") || label.includes("helmet") || label.includes("filterchain")) {
+      return "security";
+    }
+    if (category === "network" || category === "ingress" || label.includes("vpc") || label.includes("subnet") || label.includes("route") || label.includes("gateway") || label.includes("alb") || label.includes("elb") || label.includes("load balancer") || label.includes("cloudfront") || label.includes("cdn") || agentId.includes("request-flow") || label.includes("routing") || label.includes("router") || label.includes("dispatcherservlet") || label.includes("url resolver")) {
+      return "networking";
+    }
+    if (label.includes("deployment") || label.includes("kubernetes pod") || label.includes("docker-compose service") || label.includes("helm release") || label.includes("container") || category === "container" || label.includes("ecs") || label.includes("eks")) {
+      return "deployment";
+    }
+    if (category === "storage" || category === "database" || category === "queue" || category === "sink" || label.includes("db") || label.includes("postgres") || label.includes("mysql") || label.includes("rds") || label.includes("dynamodb") || label.includes("redis") || label.includes("cache") || label.includes("queue") || label.includes("sqs") || label.includes("sns") || label.includes("kafka") || label.includes("s3") || label.includes("bucket") || agentId.includes("dbt") || agentId.includes("spark") || agentId.includes("glue") || agentId.includes("flink")) {
+      return "data";
+    }
+    if (label.includes("frontend") || label.includes("web") || label.includes("ui") || label.includes("client") || label.includes("dashboard") || label.includes("vite") || label.includes("index.html") || sublabel.includes("client experience") || sublabel.includes("ui")) {
+      return "frontend";
+    }
+    if (category === "compute" || category === "service" || label.includes("api") || label.includes("controller") || label.includes("lambda") || label.includes("server") || sublabel.includes("service") || sublabel.includes("logic")) {
+      return "backend";
     }
     return "infrastructure";
   };
 
-  const toggleTier = (tier: string) => {
-    setSelectedTiers((prev) =>
-      prev.includes(tier) ? prev.filter((t) => t !== tier) : [...prev, tier]
-    );
+  const getNodeProvider = (node: any): string => {
+    if (!node) return "Unknown";
+    
+    const label = (node.label || "").toLowerCase();
+    const sublabel = (node.sublabel || "").toLowerCase();
+    const id = (node.id || "").toLowerCase();
+    const agentId = (node.agentId || "").toLowerCase();
+    const sourceRef = (node.sourceRef || "").toLowerCase();
+
+    // 1. Check GCP Indicators first (to avoid generic AWS matches)
+    if (
+      label.includes("gcp") || sublabel.includes("gcp") || id.includes("gcp") ||
+      label.includes("google") || sublabel.includes("google") ||
+      label.includes("gcs") || label.includes("bigquery") || label.includes("gke") ||
+      sublabel.includes("gcs") || sublabel.includes("bigquery") || sublabel.includes("gke") ||
+      sourceRef.includes("google") || sourceRef.includes("gcp") ||
+      agentId.includes("gcp")
+    ) {
+      return "GCP";
+    }
+
+    // 2. Check Azure Indicators
+    if (
+      label.includes("azure") || sublabel.includes("azure") || id.includes("azure") ||
+      label.includes("microsoft") || label.includes("aks") ||
+      sublabel.includes("aks") ||
+      sourceRef.includes("azure") || agentId.includes("azure")
+    ) {
+      return "Azure";
+    }
+
+    // 3. Check AWS Indicators explicitly
+    if (
+      label.includes("aws") || sublabel.includes("aws") || id.includes("aws") ||
+      label.includes("amazon") || sublabel.includes("amazon") ||
+      label.includes("s3") || label.includes("rds") || label.includes("vpc") ||
+      label.includes("lambda") || label.includes("dynamodb") ||
+      sublabel.includes("rds") || sublabel.includes("s3") || sublabel.includes("dynamodb") ||
+      agentId.includes("cloudformation") || agentId.includes("cdk") || agentId.includes("glue") ||
+      sourceRef.includes("aws") || sourceRef.includes("amazon") || sourceRef.includes("s3")
+    ) {
+      return "AWS";
+    }
+
+    // 4. Check Framework / App indicators
+    if (agentId.includes("request-flow")) {
+      if (sublabel.includes("express") || id.includes("express")) return "Express.js";
+      if (sublabel.includes("laravel") || id.includes("laravel")) return "Laravel";
+      if (sublabel.includes("django") || id.includes("django")) return "Django";
+      if (sublabel.includes("spring") || id.includes("spring")) return "Spring Boot";
+      if (sublabel.includes("nest") || id.includes("nest")) return "NestJS";
+      if (sublabel.includes("rails") || id.includes("rails")) return "Ruby on Rails";
+      return "Application Framework";
+    }
+
+    // 5. Check Data Pipeline / Agent indicators
+    if (agentId.includes("airflow")) return "Apache Airflow";
+    if (agentId.includes("dbt")) return "dbt Labs";
+    if (agentId.includes("spark")) return "Apache Spark";
+    if (agentId.includes("flink")) return "Apache Flink";
+    if (agentId.includes("glue")) return "AWS Glue";
+
+    // 6. Check Container/Platform platforms
+    if (agentId.includes("kubernetes") || sublabel.includes("kubernetes") || sublabel.includes("k8s")) {
+      return "Kubernetes";
+    }
+    if (agentId.includes("docker") || sublabel.includes("docker")) {
+      return "Docker";
+    }
+    if (agentId.includes("ansible")) {
+      return "Ansible";
+    }
+    if (agentId.includes("helm")) {
+      return "Helm";
+    }
+    if (agentId.includes("terraform")) {
+      return "HashiCorp Terraform";
+    }
+    if (agentId.includes("pulumi")) {
+      return "Pulumi";
+    }
+
+    return "Local System";
   };
+
+  const toggleTier = (tier: string) => {
+    if (selectedTiers.includes(tier)) {
+      setSelectedTiers(selectedTiers.filter(t => t !== tier));
+    } else {
+      setSelectedTiers([...selectedTiers, tier]);
+    }
+  };
+
+  const allTiersSelected = selectedTiers.length === ALL_TIERS.length;
+  const toggleAllTiers = () => setSelectedTiers(allTiersSelected ? [] : [...ALL_TIERS]);
 
   const getTierCount = (tier: string) => {
     if (!diagram) return 0;
-    return diagram.nodes.filter((node) => getNodeTier(node.agentId) === tier).length;
+    return diagram.nodes.filter((node) => getNodeTier(node) === tier).length;
   };
 
   // Filter nodes by visual tiers
   const filteredNodes = React.useMemo(() => {
     if (!diagram) return [];
-    return diagram.nodes.filter((node) => selectedTiers.includes(getNodeTier(node.agentId)));
+    return diagram.nodes.filter((node) => selectedTiers.includes(getNodeTier(node)));
   }, [diagram, selectedTiers]);
+
+  const fitToScreen = (nodesToFit = filteredNodes) => {
+    if (!canvasRef.current || nodesToFit.length === 0) return;
+
+    const containerW = canvasRef.current.clientWidth;
+    const containerH = canvasRef.current.clientHeight;
+
+    const xs = nodesToFit.map((n) => n.x);
+    const ys = nodesToFit.map((n) => n.y);
+
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs) + 280;
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys) + 64;
+
+    const graphW = maxX - minX;
+    const graphH = maxY - minY;
+
+    const padding = 60;
+    const scaleX = (containerW - padding * 2) / (graphW || 1);
+    const scaleY = (containerH - padding * 2) / (graphH || 1);
+    const newZoom = Math.max(0.3, Math.min(scaleX, scaleY, 1.1));
+
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+
+    setZoom(newZoom);
+    setPan({
+      x: containerW / 2 - centerX * newZoom,
+      y: containerH / 2 - centerY * newZoom,
+    });
+  };
+
+  useEffect(() => {
+    if (diagram && filteredNodes.length > 0) {
+      const timer = setTimeout(() => {
+        fitToScreen(filteredNodes);
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [diagram?.title, selectedTiers]);
 
   // Filter edges
   const filteredEdges = React.useMemo(() => {
@@ -410,21 +780,107 @@ export default function App() {
     return { upstream, downstream };
   }, [selectedNodeId, diagram, filteredEdges]);
 
-  // Layout nodes with preset positions and user offsets
+  // Layout nodes with dynamic grid compacting when filtered, keeping swimlanes stacked vertically
   const layoutNodes = React.useMemo(() => {
-    if (!diagram) return [];
+    if (!diagram || filteredNodes.length === 0) return [];
 
-    return filteredNodes.map((node) => {
-      if (userCoords[node.id]) {
-        return {
-          ...node,
-          x: userCoords[node.id].x,
-          y: userCoords[node.id].y,
-        };
+    // Group nodes by agentId to layout each agent workspace separately
+    const agents = Array.from(new Set(filteredNodes.map(n => n.agentId)));
+    const processedNodes: any[] = [];
+
+    // Running Y offsets per tier (infrastructure, pipeline, request-flow)
+    const runningYOffsets: Record<"infrastructure" | "pipeline" | "request-flow", number> = {
+      "infrastructure": 60,
+      "pipeline": 60,
+      "request-flow": 60,
+    };
+
+    // Get base category X coordinates
+    const getBaseCategoryX = (cat: string): number => {
+      switch (cat) {
+        case "ingress": return 100;
+        case "network": return 460;
+        case "compute":
+        case "container":
+        case "service":
+        case "namespace": return 820;
+        case "database":
+        case "storage":
+        case "queue":
+        case "source":
+        case "sink": return 1180;
+        case "monitor":
+        case "security":
+        case "external":
+        case "alert": return 1540;
+        default: return 820;
       }
-      return node;
+    };
+
+    agents.forEach((agentId) => {
+      const agentNodes = filteredNodes.filter(n => n.agentId === agentId);
+      if (agentNodes.length === 0) return;
+
+      const tier = getTier(agentId);
+      const startYOffset = runningYOffsets[tier];
+      let agentMaxY = startYOffset;
+
+      // Group these nodes by their base column
+      const cols = Array.from(new Set(agentNodes.map(n => getBaseCategoryX(n.category)))).sort((a, b) => a - b);
+      
+      // Map each base column to a compacted column index
+      const colMap = new Map<number, number>();
+      cols.forEach((colX, idx) => {
+        colMap.set(colX, idx);
+      });
+
+      // Track how many nodes we've placed in each column to space them vertically
+      const colCounts = new Map<number, number>();
+
+      agentNodes.forEach((node) => {
+        // If user manually dragged it, respect user offset
+        if (userCoords[node.id]) {
+          processedNodes.push({
+            ...node,
+            x: userCoords[node.id].x,
+            y: userCoords[node.id].y,
+          });
+          
+          if (userCoords[node.id].y + 64 > agentMaxY) {
+            agentMaxY = userCoords[node.id].y + 64;
+          }
+          return;
+        }
+
+        const baseColX = getBaseCategoryX(node.category);
+        const colIndex = colMap.get(baseColX) ?? 0;
+        
+        // Calculate new compacted X
+        const xOffset = tierXOffsets[tier];
+        const cx = 100 + colIndex * 360 + xOffset;
+
+        // Calculate Y based on column count and vertical swimlane stacking
+        const count = colCounts.get(baseColX) || 0;
+        const cy = startYOffset + count * 110;
+        colCounts.set(baseColX, count + 1);
+
+        if (cy + 64 > agentMaxY) {
+          agentMaxY = cy + 64;
+        }
+
+        processedNodes.push({
+          ...node,
+          x: cx,
+          y: cy,
+        });
+      });
+
+      // Update vertical offset for next swimlane/group in this tier
+      runningYOffsets[tier] = agentMaxY + 120;
     });
-  }, [filteredNodes, userCoords]);
+
+    return processedNodes;
+  }, [filteredNodes, userCoords, diagram]);
 
   // Helper for node opacity & coloring
   const getNodeStyle = (node: any): any => {
@@ -517,97 +973,224 @@ export default function App() {
   };
 
   // EXPORT FUNCTIONS
-  const exportGIF = () => {
+  const loadFrameImage = (svgUrl: string): Promise<HTMLImageElement> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = svgUrl;
+    });
+  };
+
+  const exportGIF = async (nodesToExport = layoutNodes, filename = diagram?.title || "topos-architecture") => {
     const svgElement = canvasRef.current?.querySelector("svg");
-    if (!svgElement) return;
+    if (!svgElement || nodesToExport.length === 0) return;
 
-    // Clone SVG to modify styles for export
-    const clonedSvg = svgElement.cloneNode(true) as SVGSVGElement;
+    // Create custom lightweight GIF encoder instance
+    const gif = GIFEncoder();
 
-    // Set cloned SVG width and height to match its bounding container for correct image sizing
-    const width = svgElement.clientWidth || 1200;
-    const height = svgElement.clientHeight || 800;
-    clonedSvg.setAttribute("width", width.toString());
-    clonedSvg.setAttribute("height", height.toString());
+    // Bounding box of target nodes
+    const xs = nodesToExport.map((n) => n.x);
+    const ys = nodesToExport.map((n) => n.y);
+    const minX = Math.min(...xs) - 60;
+    const maxX = Math.max(...xs) + 280 + 60;
+    const minY = Math.min(...ys) - 60;
+    const maxY = Math.max(...ys) + 64 + 60;
 
-    // 1. Highlight all connection lines (set stroke to green, stroke-width to 2.5, full opacity)
-    const paths = clonedSvg.querySelectorAll(".connection-line");
-    paths.forEach((path) => {
-      path.setAttribute("stroke", "#00FF87"); // Green highlight color
-      path.setAttribute("stroke-width", "2.5");
-      path.setAttribute("opacity", "1.0");
-      // Set inline styles as well to override any transition styles
-      const htmlPath = path as SVGPathElement;
-      htmlPath.style.stroke = "#00FF87";
-      htmlPath.style.strokeWidth = "2.5";
-      htmlPath.style.opacity = "1.0";
-    });
+    const width = maxX - minX;
+    const height = maxY - minY;
 
-    // 2. Set all groups to full opacity
-    const groups = clonedSvg.querySelectorAll("g");
-    groups.forEach((g) => {
-      g.style.opacity = "1.0";
-    });
+    // HD Mode (2x resolution scale factor)
+    const scale = 2;
+    const exportWidth = width * scale;
+    const exportHeight = height * scale;
 
-    // 3. Prepend solid dark background rect to ensure background is rendered in external viewers
-    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    rect.setAttribute("width", "100%");
-    rect.setAttribute("height", "100%");
-    rect.setAttribute("fill", "#0D1117");
-    clonedSvg.insertBefore(rect, clonedSvg.firstChild);
+    const canvas = document.createElement("canvas");
+    canvas.width = exportWidth;
+    canvas.height = exportHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
 
-    // Serialize cloned SVG
-    const serializer = new XMLSerializer();
-    let source = serializer.serializeToString(clonedSvg);
+    // Generate 10 frames of animated connection marching-ants
+    for (let frame = 0; frame < 10; frame++) {
+      const clonedSvg = svgElement.cloneNode(true) as SVGSVGElement;
+      clonedSvg.setAttribute("width", exportWidth.toString());
+      clonedSvg.setAttribute("height", exportHeight.toString());
+      clonedSvg.setAttribute("viewBox", `${minX} ${minY} ${width} ${height}`);
 
-    if (!source.match(/^<svg[^>]+xmlns="http:\/\/www\.w3\.org\/2000\/svg"/)) {
-      source = source.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
-    }
-    if (!source.match(/^<svg[^>]+xmlns:xlink="http:\/\/www\.w3\.org\/1999\/xlink"/)) {
-      source = source.replace(/^<svg/, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
-    }
-
-    // Replace all CSS variables with hex values for standalone rendering
-    source = source
-      .replaceAll("var(--text-primary)", "#F0F6FC")
-      .replaceAll("var(--text-secondary)", "#8B949E")
-      .replaceAll("var(--bg-primary)", "#0D1117")
-      .replaceAll("var(--bg-secondary)", "#161B22")
-      .replaceAll("var(--bg-tertiary)", "#21262D")
-      .replaceAll("var(--border-default)", "#30363D")
-      .replaceAll("var(--border-emphasis)", "#8B949E")
-      .replaceAll("var(--accent)", "#58A6FF")
-      .replaceAll("var(--font-mono)", "monospace");
-
-    source = '<?xml version="1.0" standalone="no"?>\r\n' + source;
-    const svgUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(source);
-
-    // Create an image element to render the SVG onto a canvas
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        // Fill canvas background
-        ctx.fillStyle = "#0D1117";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        
-        // Draw the SVG image on canvas
-        ctx.drawImage(img, 0, 0);
-
-        // Export as GIF image format URL if supported, fallback to PNG content download but named .gif
-        const dataUrl = canvas.toDataURL("image/gif");
-        const downloadLink = document.createElement("a");
-        downloadLink.href = dataUrl;
-        downloadLink.download = `${diagram?.title || "topos-architecture"}.gif`;
-        document.body.appendChild(downloadLink);
-        downloadLink.click();
-        document.body.removeChild(downloadLink);
+      // Reset root transform
+      const mainGroup = clonedSvg.querySelector("g");
+      if (mainGroup) {
+        mainGroup.removeAttribute("transform");
       }
-    };
-    img.src = svgUrl;
+
+      // Highlight connections and animate them with marching dashes
+      const paths = clonedSvg.querySelectorAll(".connection-line");
+      paths.forEach((path) => {
+        const isUpstream = path.classList.contains("edge-flow-upstream");
+        const isDownstream = path.classList.contains("edge-flow-downstream");
+
+        if (selectedNodeId) {
+          // If a node is selected, keep the selected flow styles
+          if (isUpstream) {
+            path.setAttribute("stroke", "#00D4FF"); // Upstream flow color
+            path.setAttribute("stroke-width", "2.5");
+            path.setAttribute("stroke-dasharray", "6,4");
+            const offset = (frame / 10) * -20;
+            path.setAttribute("stroke-dashoffset", offset.toString());
+            path.setAttribute("opacity", "1.0");
+
+            const htmlPath = path as SVGPathElement;
+            htmlPath.style.stroke = "#00D4FF";
+            htmlPath.style.strokeWidth = "2.5";
+            htmlPath.style.strokeDasharray = "6,4";
+            htmlPath.style.strokeDashoffset = offset.toString();
+            htmlPath.style.opacity = "1.0";
+          } else if (isDownstream) {
+            path.setAttribute("stroke", "#00FF87"); // Downstream flow color
+            path.setAttribute("stroke-width", "2.5");
+            path.setAttribute("stroke-dasharray", "6,4");
+            const offset = (frame / 10) * -20;
+            path.setAttribute("stroke-dashoffset", offset.toString());
+            path.setAttribute("opacity", "1.0");
+
+            const htmlPath = path as SVGPathElement;
+            htmlPath.style.stroke = "#00FF87";
+            htmlPath.style.strokeWidth = "2.5";
+            htmlPath.style.strokeDasharray = "6,4";
+            htmlPath.style.strokeDashoffset = offset.toString();
+            htmlPath.style.opacity = "1.0";
+          } else {
+            // Unrelated connection lines
+            path.setAttribute("stroke", "#30363D");
+            path.setAttribute("stroke-width", "1.0");
+            path.removeAttribute("stroke-dasharray");
+            path.removeAttribute("stroke-dashoffset");
+            path.setAttribute("opacity", "0.15");
+
+            const htmlPath = path as SVGPathElement;
+            htmlPath.style.stroke = "#30363D";
+            htmlPath.style.strokeWidth = "1.0";
+            htmlPath.style.removeProperty("stroke-dasharray");
+            htmlPath.style.removeProperty("stroke-dashoffset");
+            htmlPath.style.opacity = "0.15";
+          }
+        } else {
+          // If no node is selected, animate all connection lines in a uniform flow
+          path.setAttribute("stroke", "#00FF87");
+          path.setAttribute("stroke-width", "2.0");
+          path.setAttribute("stroke-dasharray", "6,4");
+          const offset = (frame / 10) * -20;
+          path.setAttribute("stroke-dashoffset", offset.toString());
+          path.setAttribute("opacity", "0.8");
+
+          const htmlPath = path as SVGPathElement;
+          htmlPath.style.stroke = "#00FF87";
+          htmlPath.style.strokeWidth = "2.0";
+          htmlPath.style.strokeDasharray = "6,4";
+          htmlPath.style.strokeDashoffset = offset.toString();
+          htmlPath.style.opacity = "0.8";
+        }
+      });
+
+      const groups = clonedSvg.querySelectorAll("g");
+      groups.forEach((g) => {
+        g.style.opacity = "1.0";
+      });
+
+      // Ensure XHTML namespace is added to foreignObject children to avoid XML parser errors
+      const foreignObjects = clonedSvg.querySelectorAll("foreignObject");
+      foreignObjects.forEach((fo) => {
+        for (let i = 0; i < fo.children.length; i++) {
+          const child = fo.children[i];
+          if (!child.getAttribute("xmlns")) {
+            child.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
+          }
+        }
+      });
+
+      clonedSvg.querySelectorAll("foreignObject svg").forEach((svg) => {
+        if (!svg.getAttribute("xmlns")) {
+          svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+        }
+      });
+
+      // Background card color
+      const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      rect.setAttribute("width", "100%");
+      rect.setAttribute("height", "100%");
+      rect.setAttribute("fill", "#0D1117");
+      clonedSvg.insertBefore(rect, clonedSvg.firstChild);
+
+      // Serialize SVG
+      const serializer = new XMLSerializer();
+      let source = serializer.serializeToString(clonedSvg);
+
+      if (!source.match(/^<svg[^>]+xmlns="http:\/\/www\.w3\.org\/2000\/svg"/)) {
+        source = source.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
+      }
+      if (!source.match(/^<svg[^>]+xmlns:xlink="http:\/\/www\.w3\.org\/1999\/xlink"/)) {
+        source = source.replace(/^<svg/, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
+      }
+
+      source = source
+        .replaceAll("var(--text-primary)", "#F0F6FC")
+        .replaceAll("var(--text-secondary)", "#8B949E")
+        .replaceAll("var(--text-muted)", "#484F58")
+        .replaceAll("var(--bg-primary)", "#0D1117")
+        .replaceAll("var(--bg-secondary)", "#161B22")
+        .replaceAll("var(--bg-tertiary)", "#21262D")
+        .replaceAll("var(--border-default)", "#30363D")
+        .replaceAll("var(--border-emphasis)", "#8B949E")
+        .replaceAll("var(--accent)", "#7B61FF")
+        .replaceAll("var(--success)", "#3FB950")
+        .replaceAll("var(--warning)", "#D29922")
+        .replaceAll("var(--danger)", "#F85149")
+        .replaceAll("var(--info)", "#58A6FF")
+        .replaceAll("var(--font-mono)", "monospace");
+
+      source = '<?xml version="1.0" standalone="no"?>\r\n' + source;
+      const svgUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(source);
+
+      try {
+        const img = await loadFrameImage(svgUrl);
+        ctx.fillStyle = "#0D1117";
+        ctx.fillRect(0, 0, exportWidth, exportHeight);
+        ctx.drawImage(img, 0, 0, exportWidth, exportHeight);
+
+        // Write Frame to GIF using color quantization and mapping
+        const imageData = ctx.getImageData(0, 0, exportWidth, exportHeight);
+        const palette = quantize(imageData.data, 256);
+        const indexedPixels = applyPalette(imageData.data, palette);
+        gif.writeFrame(indexedPixels, exportWidth, exportHeight, {
+          palette,
+          delay: 100, // 100ms frame duration
+        });
+      } catch (err) {
+        console.error("Frame export failed", err);
+      }
+    }
+
+    // Output GIF bytes
+    gif.finish();
+    const bytes = gif.bytes();
+    const blob = new Blob([bytes as any], { type: "image/gif" });
+    const dataUrl = URL.createObjectURL(blob);
+
+    const downloadLink = document.createElement("a");
+    downloadLink.href = dataUrl;
+    downloadLink.download = `${filename}.gif`;
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    document.body.removeChild(downloadLink);
+    URL.revokeObjectURL(dataUrl);
+  };
+
+  const exportGIFForTier = (tierKey: string) => {
+    if (!diagram) return;
+    const nodesToExport = layoutNodes.filter(n => getNodeTier(n) === tierKey);
+    if (nodesToExport.length === 0) return;
+    exportGIF(nodesToExport, `${diagram.title || "topos"}-${tierKey}`);
   };
 
 
@@ -652,11 +1235,56 @@ export default function App() {
     }
   };
 
+
+
   // Canvas Viewport State
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const panStart = useRef({ x: 0, y: 0 });
+
+  const zoomRef = useRef(zoom);
+  const panRef = useRef(pan);
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+    panRef.current = pan;
+  }, [zoom, pan]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const handleWheelActive = (e: WheelEvent) => {
+      // Prevent browser default zoom/scroll behavior to ensure smooth canvas zoom
+      e.preventDefault();
+
+      const zoomFactor = 1.08;
+      const factor = e.deltaY < 0 ? zoomFactor : 1 / zoomFactor;
+
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      const currentZoom = zoomRef.current;
+      const currentPan = panRef.current;
+
+      const nextZoom = Math.max(0.15, Math.min(currentZoom * factor, 3.0));
+      const layoutX = (mx - currentPan.x) / currentZoom;
+      const layoutY = (my - currentPan.y) / currentZoom;
+
+      setZoom(nextZoom);
+      setPan({
+        x: mx - layoutX * nextZoom,
+        y: my - layoutY * nextZoom,
+      });
+    };
+
+    canvas.addEventListener("wheel", handleWheelActive, { passive: false });
+    return () => {
+      canvas.removeEventListener("wheel", handleWheelActive);
+    };
+  }, []);
 
   // Draggable node state
   const [draggedNodeId, setDraggedNodeId] = useState<string | null>(null);
@@ -669,31 +1297,77 @@ export default function App() {
   useEffect(() => {
     fetch("/v1/health")
       .then((res) => res.json())
-      .then((data) => setApiHealth(data))
-      .catch(() => setApiHealth({ status: "offline" }));
+      .then((data) => {
+        setApiHealth(data);
+        setIsServerOffline(false);
+      })
+      .catch(() => {
+        setApiHealth({ status: "offline" });
+        setIsServerOffline(true);
+      });
 
-    fetch("/v1/agents")
-      .then((res) => res.json())
-      .then((data) => setAgents(data.agents || []))
-      .catch(() => {});
 
-    // Bootstrapping: fetch workspace if it exists
-    fetch("/v1/workspace")
-      .then((res) => {
+  }, []);
+
+  const triggerWorkspaceScan = (overrideMode?: "regular" | "agentic") => {
+    const activeMode = overrideMode || toposMode;
+    const urlParams = new URLSearchParams(window.location.search);
+    const workspaceParam = urlParams.get("workspace");
+    const workspaceQuery = workspaceParam ? `?workspace=${encodeURIComponent(workspaceParam)}` : "";
+
+    setIsAnalyzing(true);
+    setAnalysisError(null);
+    fetch(`/v1/workspace${workspaceQuery}`, {
+      headers: {
+        "x-topos-mode": activeMode,
+        "x-gemini-key": geminiKey,
+        "x-anthropic-key": anthropicKey,
+      }
+    })
+      .then(async (res) => {
         if (res.ok) return res.json();
-        throw new Error("No active workspace");
+        const errText = await res.text().catch(() => "");
+        let errMsg = `Server returned status ${res.status}`;
+        try {
+          const parsed = JSON.parse(errText);
+          if (parsed.message) errMsg = parsed.message;
+        } catch (e) {}
+        throw new Error(errMsg);
       })
       .then((data) => {
-        if (data && data.nodes && data.nodes.length > 0) {
+        if (data && data.nodes) {
           setDiagram(data);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.error("Workspace scan failed:", err);
+        setAnalysisError(err.message || "Failed to scan workspace.");
+      })
+      .finally(() => {
+        setIsAnalyzing(false);
+      });
+  };
+
+  // Fetch workspace once on mount
+  useEffect(() => {
+    triggerWorkspaceScan("regular");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Start Server-Sent Events (SSE) watcher subscription
   useEffect(() => {
-    const eventSource = new EventSource("/v1/watch");
+    const urlParams = new URLSearchParams(window.location.search);
+    const workspaceParam = urlParams.get("workspace");
+    const workspaceQuery = workspaceParam ? `workspace=${encodeURIComponent(workspaceParam)}` : "";
+    const keysQuery = `mode=${toposMode}&geminiKey=${encodeURIComponent(geminiKey)}&anthropicKey=${encodeURIComponent(anthropicKey)}`;
+    const watchQuery = "?" + [workspaceQuery, keysQuery].filter(Boolean).join("&");
+
+    const eventSource = new EventSource(`/v1/watch${watchQuery}`);
+
+    eventSource.onopen = () => {
+      setIsServerOffline(false);
+      setApiHealth({ status: "ok" });
+    };
 
     eventSource.onmessage = (event) => {
       try {
@@ -709,12 +1383,14 @@ export default function App() {
 
     eventSource.onerror = () => {
       console.warn("SSE Watcher: Connection failed. Attempting reconnect...");
+      setIsServerOffline(true);
+      setApiHealth({ status: "offline" });
     };
 
     return () => {
       eventSource.close();
     };
-  }, []);
+  }, [toposMode, geminiKey, anthropicKey]);
 
   // Handle uploaded files
   const handleFiles = async (fileList: FileList | null) => {
@@ -742,7 +1418,7 @@ export default function App() {
 
       const response = await fetch("/v1/analyze", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getHeaders(),
         body: JSON.stringify({ files: filesPayload }),
       });
 
@@ -899,6 +1575,8 @@ export default function App() {
     setSelectedNodeId(null);
   };
 
+
+
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLElement>) => {
     if (isPanning) {
       setPan({
@@ -917,16 +1595,102 @@ export default function App() {
       setUserCoords((prev) => ({
         ...prev,
         [draggedNodeId]: {
-          x: Math.max(20, Math.min(x, 2000)),
-          y: Math.max(20, Math.min(y, 1200)),
+          x: Math.max(20, Math.min(x, 8000)),
+          y: Math.max(20, Math.min(y, 5000)),
         },
       }));
+    } else if (draggedGroupId && diagram) {
+      const dx = (e.clientX - groupDragStartMouse.current.x) / zoom;
+      const dy = (e.clientY - groupDragStartMouse.current.y) / zoom;
+
+      setUserCoords((prev) => {
+        const next = { ...prev };
+        Object.entries(groupDragStartCoords.current).forEach(([nodeId, startPos]) => {
+          next[nodeId] = {
+            x: Math.round(startPos.x + dx),
+            y: Math.round(startPos.y + dy),
+          };
+        });
+        return next;
+      });
     }
   };
 
   const handleCanvasMouseUp = () => {
     setIsPanning(false);
     setDraggedNodeId(null);
+    setDraggedGroupId(null);
+    setIsDraggingMinimap(false);
+  };
+
+  const handleGroupMouseDown = (e: React.MouseEvent, groupId: string) => {
+    e.stopPropagation();
+    setDraggedGroupId(groupId);
+    groupDragStartMouse.current = { x: e.clientX, y: e.clientY };
+
+    // Record the current layout positions of all nodes in this group
+    const group = diagram?.groups?.find(g => g.id === groupId);
+    if (group && layoutNodes) {
+      const coords: Record<string, { x: number; y: number }> = {};
+      layoutNodes.forEach(n => {
+        if (group.nodes.includes(n.id)) {
+          coords[n.id] = { x: n.x, y: n.y };
+        }
+      });
+      groupDragStartCoords.current = coords;
+    }
+  };
+
+  const updatePanFromMinimap = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!canvasRef.current || !diagram || layoutNodes.length === 0) return;
+
+    const xs = layoutNodes.map((n) => n.x);
+    const ys = layoutNodes.map((n) => n.y);
+    const minX = Math.min(...xs) - 150;
+    const maxX = Math.max(...xs) + 330;
+    const minY = Math.min(...ys) - 150;
+    const maxY = Math.max(...ys) + 250;
+
+    const graphW = maxX - minX;
+    const graphH = maxY - minY;
+
+    const mapW = 150;
+    const mapH = 100;
+
+    const scaleX = mapW / (graphW || 1);
+    const scaleY = mapH / (graphH || 1);
+    const scale = Math.min(scaleX, scaleY);
+
+    const offsetX = (mapW - graphW * scale) / 2;
+    const offsetY = (mapH - graphH * scale) / 2;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clickX = Math.max(0, Math.min(e.clientX - rect.left - offsetX, mapW - offsetX * 2));
+    const clickY = Math.max(0, Math.min(e.clientY - rect.top - offsetY, mapH - offsetY * 2));
+
+    const targetLayoutX = clickX / scale + minX;
+    const targetLayoutY = clickY / scale + minY;
+
+    const containerW = canvasRef.current.clientWidth;
+    const containerH = canvasRef.current.clientHeight;
+
+    setPan({
+      x: containerW / 2 - targetLayoutX * zoom,
+      y: containerH / 2 - targetLayoutY * zoom,
+    });
+  };
+
+  const handleMinimapMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    setIsDraggingMinimap(true);
+    updatePanFromMinimap(e);
+  };
+
+  const handleMinimapMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isDraggingMinimap) {
+      e.stopPropagation();
+      updatePanFromMinimap(e);
+    }
   };
 
   const handleNodeMouseDown = (e: React.MouseEvent, nodeId: string) => {
@@ -947,8 +1711,7 @@ export default function App() {
   };
 
   const handleResetZoom = () => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
+    fitToScreen();
   };
 
   const selectedNode = diagram?.nodes.find((n) => n.id === selectedNodeId);
@@ -998,6 +1761,28 @@ export default function App() {
             ></span>
             <span>Live Watch Sync Active</span>
           </div>
+
+          {toposMode === "agentic" && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                background: "rgba(123, 97, 255, 0.15)",
+                border: "1px solid rgba(123, 97, 255, 0.4)",
+                padding: "2px 8px",
+                borderRadius: "10px",
+                fontSize: "10px",
+                color: "#7B61FF",
+                fontWeight: 600,
+                boxShadow: "0 0 8px rgba(123, 97, 255, 0.2)",
+                animation: "pulse-glowing 2s infinite"
+              }}
+            >
+              <Sparkles size={10} style={{ color: "#7B61FF" }} />
+              <span>Agentic Mode Active</span>
+            </div>
+          )}
         </div>
 
         {diagram && (
@@ -1066,9 +1851,6 @@ export default function App() {
                     ×
                   </button>
                 )}
-                <button className="btn" style={{ padding: "2px 6px", fontSize: "10px", height: "20px" }} onClick={exportGIF}>
-                  Export GIF
-                </button>
               </div>
             </div>
           </div>
@@ -1102,6 +1884,296 @@ export default function App() {
           <div className="panel-header">
             <span>Control Center</span>
             <Layers size={12} />
+          </div>
+
+          {/* Filter Views Card */}
+          {diagram && (
+            <div className="card" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <h4 style={{ fontSize: "12px", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "6px" }}>
+                <Layers size={13} />
+                <span>Filter Views</span>
+                <button
+                  onClick={toggleAllTiers}
+                  style={{
+                    marginLeft: "auto",
+                    background: allTiersSelected ? "rgba(248, 81, 73, 0.12)" : "rgba(46, 204, 113, 0.12)",
+                    border: `1px solid ${allTiersSelected ? "rgba(248, 81, 73, 0.4)" : "rgba(46, 204, 113, 0.4)"}`,
+                    color: allTiersSelected ? "var(--danger)" : "var(--success)",
+                    borderRadius: "4px",
+                    padding: "2px 8px",
+                    fontSize: "9px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.5px",
+                    transition: "all 0.2s ease",
+                  }}
+                >
+                  {allTiersSelected ? "Deselect All" : "Select All"}
+                </button>
+              </h4>
+              <p style={{ color: "var(--text-secondary)", fontSize: "11px" }}>
+                Toggle layers to show or hide different parts of the system architecture.
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                {[
+                  { key: "frontend", label: "Frontend", color: "#FF5733", bgActive: "rgba(255, 87, 51, 0.2)", bgInactive: "rgba(255, 87, 51, 0.03)" },
+                  { key: "backend", label: "Backend Services", color: "#2ECC71", bgActive: "rgba(46, 204, 113, 0.2)", bgInactive: "rgba(46, 204, 113, 0.03)" },
+                  { key: "security", label: "Security & Auth", color: "#E74C3C", bgActive: "rgba(231, 76, 60, 0.2)", bgInactive: "rgba(231, 76, 60, 0.03)" },
+                  { key: "data", label: "Data Layer", color: "#3498DB", bgActive: "rgba(52, 152, 219, 0.2)", bgInactive: "rgba(52, 152, 219, 0.03)" },
+                  { key: "networking", label: "Networking & API Gateway", color: "#9B59B6", bgActive: "rgba(155, 89, 182, 0.2)", bgInactive: "rgba(155, 89, 182, 0.03)" },
+                  { key: "testing", label: "Testing", color: "#1ABC9C", bgActive: "rgba(26, 188, 156, 0.2)", bgInactive: "rgba(26, 188, 156, 0.03)" },
+                  { key: "observability", label: "Observability", color: "#F1C40F", bgActive: "rgba(241, 196, 15, 0.2)", bgInactive: "rgba(241, 196, 15, 0.03)" },
+                  { key: "cicd", label: "CI/CD & Cloud Build", color: "#E67E22", bgActive: "rgba(230, 126, 34, 0.2)", bgInactive: "rgba(230, 126, 34, 0.03)" },
+                  { key: "deployment", label: "Deployment", color: "#27AE60", bgActive: "rgba(39, 174, 96, 0.2)", bgInactive: "rgba(39, 174, 96, 0.03)" },
+                  { key: "infrastructure", label: "Infrastructure", color: "#7B61FF", bgActive: "rgba(123, 97, 255, 0.2)", bgInactive: "rgba(123, 97, 255, 0.03)" },
+                  { key: "notifications", label: "Notifications & Integrations", color: "#FF33F6", bgActive: "rgba(255, 51, 246, 0.2)", bgInactive: "rgba(255, 51, 246, 0.03)" },
+                  { key: "documentation", label: "Documentation & Project Config", color: "#95A5A6", bgActive: "rgba(149, 165, 166, 0.2)", bgInactive: "rgba(149, 165, 166, 0.03)" }
+                ].map(tier => {
+                  const isActive = selectedTiers.includes(tier.key);
+                  const count = getTierCount(tier.key);
+                  return (
+                    <div 
+                      key={tier.key} 
+                      style={{ 
+                        display: "flex", 
+                        alignItems: "center", 
+                        gap: "6px", 
+                        width: "100%" 
+                      }}
+                    >
+                      <button
+                        onClick={() => toggleTier(tier.key)}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          background: isActive ? tier.bgActive : tier.bgInactive,
+                          border: `1px solid ${isActive ? tier.color : "var(--border-default)"}`,
+                          color: isActive ? "#ffffff" : "var(--text-secondary)",
+                          padding: "6px 12px",
+                          borderRadius: "6px",
+                          fontSize: "11px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          transition: "all 0.2s ease",
+                          boxShadow: isActive ? `0 0 8px ${tier.color}44` : "none",
+                          flex: 1,
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                          <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: tier.color }}></span>
+                          <span>{tier.label}</span>
+                        </div>
+                        <span
+                          style={{
+                            background: "rgba(0, 0, 0, 0.3)",
+                            padding: "1px 6px",
+                            borderRadius: "10px",
+                            fontSize: "9px",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                      
+                      {isActive && (
+                        <button
+                          className="btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            exportGIFForTier(tier.key);
+                          }}
+                          style={{
+                            padding: "6px 10px",
+                            fontSize: "10px",
+                            height: "29px",
+                            background: "rgba(56, 139, 253, 0.1)",
+                            border: "1px solid rgba(56, 139, 253, 0.2)",
+                            color: "var(--accent)",
+                            borderRadius: "6px",
+                            cursor: "pointer",
+                          }}
+                          title={`Export ${tier.label} Layer GIF`}
+                        >
+                          Export
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Configuration & Keys Settings Card */}
+          <div className="card" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            <h4 style={{ fontSize: "12px", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "6px" }}>
+              <Settings size={13} style={{ color: "var(--accent)" }} />
+              <span>Configuration &amp; Keys</span>
+            </h4>
+            <p style={{ color: "var(--text-secondary)", fontSize: "11px" }}>
+              Choose between regular rules analysis or LLM-powered True Agentic Mode.
+            </p>
+            
+            {/* Mode selection buttons */}
+            <div style={{ display: "flex", gap: "6px", width: "100%" }}>
+              <button
+                onClick={() => {
+                  setToposMode("regular");
+                  triggerWorkspaceScan("regular");
+                }}
+                className={`btn ${toposMode === "regular" ? "btn-primary" : ""}`}
+                style={{ flex: 1, padding: "6px", fontSize: "11px", fontWeight: 600 }}
+              >
+                Regular
+              </button>
+              <button
+                onClick={() => setToposMode("agentic")}
+                className={`btn ${toposMode === "agentic" ? "btn-primary" : ""}`}
+                style={{
+                  flex: 1,
+                  padding: "6px",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  boxShadow: toposMode === "agentic" ? "0 0 10px rgba(123, 97, 255, 0.4)" : "none"
+                }}
+              >
+                <Sparkles size={11} style={{ marginRight: "3px", display: "inline-block", verticalAlign: "middle" }} />
+                Agentic
+              </button>
+            </div>
+
+            {/* API Keys inputs */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "4px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                <label style={{ fontSize: "10px", color: "var(--text-secondary)", fontWeight: 600 }}>Gemini API Key</label>
+                <div style={{ display: "flex", gap: "6px" }}>
+                  <input
+                    type="password"
+                    placeholder="AIzaSy..."
+                    value={geminiKey}
+                    onChange={(e) => setGeminiKey(e.target.value)}
+                    style={{
+                      flex: 1,
+                      background: "var(--bg-primary)",
+                      border: "1px solid var(--border-default)",
+                      borderRadius: "4px",
+                      padding: "4px 8px",
+                      fontSize: "11px",
+                      color: "var(--text-primary)",
+                      outline: "none",
+                      minWidth: 0,
+                    }}
+                  />
+                  <button
+                    onClick={() => {
+                      setToposMode("agentic");
+                      triggerWorkspaceScan("agentic");
+                    }}
+                    className="btn btn-primary"
+                    style={{
+                      padding: "4px 10px",
+                      fontSize: "11px",
+                      background: "var(--accent-primary, #7b61ff)",
+                      border: "none",
+                      borderRadius: "4px",
+                      color: "white",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "3px",
+                      cursor: "pointer"
+                    }}
+                    title="Switch to Agentic mode and trigger scan"
+                  >
+                    <Play size={10} fill="currentColor" />
+                    Run
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                <label style={{ fontSize: "10px", color: "var(--text-secondary)", fontWeight: 600 }}>Claude API Key</label>
+                <div style={{ display: "flex", gap: "6px" }}>
+                  <input
+                    type="password"
+                    placeholder="sk-ant-..."
+                    value={anthropicKey}
+                    onChange={(e) => setAnthropicKey(e.target.value)}
+                    style={{
+                      flex: 1,
+                      background: "var(--bg-primary)",
+                      border: "1px solid var(--border-default)",
+                      borderRadius: "4px",
+                      padding: "4px 8px",
+                      fontSize: "11px",
+                      color: "var(--text-primary)",
+                      outline: "none",
+                      minWidth: 0,
+                    }}
+                  />
+                  <button
+                    onClick={() => {
+                      setToposMode("agentic");
+                      triggerWorkspaceScan("agentic");
+                    }}
+                    className="btn btn-primary"
+                    style={{
+                      padding: "4px 10px",
+                      fontSize: "11px",
+                      background: "var(--accent-primary, #7b61ff)",
+                      border: "none",
+                      borderRadius: "4px",
+                      color: "white",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "3px",
+                      cursor: "pointer"
+                    }}
+                    title="Switch to Agentic mode and trigger scan"
+                  >
+                    <Play size={10} fill="currentColor" />
+                    Run
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Helper warning if in Agentic Mode but keys are missing */}
+            {toposMode === "agentic" && !geminiKey && !anthropicKey && (
+              <div style={{
+                fontSize: "10px",
+                color: "var(--warning)",
+                background: "rgba(210, 153, 34, 0.1)",
+                border: "1px solid rgba(210, 153, 34, 0.2)",
+                padding: "6px",
+                borderRadius: "4px",
+                marginTop: "4px"
+              }}>
+                ⚠️ Enter a Gemini or Claude API key to execute LLM agent analysis. Falls back to static rules otherwise.
+              </div>
+            )}
+
+            {/* Analysis Error Alert */}
+            {analysisError && (
+              <div style={{
+                fontSize: "10px",
+                color: "var(--danger)",
+                background: "rgba(248, 81, 73, 0.1)",
+                border: "1px solid rgba(248, 81, 73, 0.2)",
+                padding: "8px",
+                borderRadius: "4px",
+                marginTop: "6px",
+                textAlign: "left"
+              }}>
+                <div style={{ fontWeight: 600, marginBottom: "2px", display: "flex", alignItems: "center", gap: "4px" }}>
+                  <AlertTriangle size={12} />
+                  <span>Scan Failure</span>
+                </div>
+                <div>{analysisError}</div>
+              </div>
+            )}
           </div>
 
           {/* Guided Tour Controller */}
@@ -1200,76 +2272,6 @@ export default function App() {
             </button>
           </div>
 
-          {/* Active Specialist Agents Status */}
-          <div style={{ padding: "8px 16px" }}>
-            <h4
-              style={{
-                fontSize: "11px",
-                textTransform: "uppercase",
-                color: "var(--text-secondary)",
-                letterSpacing: "0.5px",
-                marginBottom: "8px",
-              }}
-            >
-              Registered specialist agents
-            </h4>
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              {agents.map((agent) => (
-                <div
-                  key={agent.id}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    background: "var(--bg-tertiary)",
-                    padding: "8px",
-                    borderRadius: "4px",
-                    border: "1px solid var(--border-default)",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      {getToolLogo(agent.id)}
-                      <span style={{ fontFamily: "var(--font-mono)", fontSize: "11px", color: "var(--text-primary)" }}>
-                        {agent.id}
-                      </span>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                      <span
-                        style={{
-                          fontSize: "8px",
-                          background: "var(--bg-primary)",
-                          padding: "2px 4px",
-                          borderRadius: "3px",
-                          color: "var(--text-secondary)",
-                          border: "1px solid var(--border-default)",
-                        }}
-                      >
-                        Phase {agent.phase || 1}
-                      </span>
-                      <span
-                        style={{
-                          color: agent.status === "active" ? "var(--success)" : "var(--warning)",
-                          fontSize: "9px",
-                          fontWeight: 600,
-                          textTransform: "uppercase",
-                          background: agent.status === "active" ? "rgba(46, 204, 113, 0.1)" : "rgba(241, 196, 15, 0.1)",
-                          padding: "2px 6px",
-                          borderRadius: "10px",
-                        }}
-                      >
-                        {agent.status}
-                      </span>
-                    </div>
-                  </div>
-                  {agent.description && (
-                    <span style={{ fontSize: "10px", color: "var(--text-secondary)", marginTop: "4px" }}>
-                      {agent.description} ({agent.ruleCount || 0} rules)
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
         </aside>
 
         {/* Dynamic Canvas Container */}
@@ -1281,74 +2283,48 @@ export default function App() {
           onMouseUp={handleCanvasMouseUp}
           onMouseLeave={handleCanvasMouseUp}
         >
-          {/* Floating Canvas Tier Selection Chips */}
-          {diagram && (
+          {isAnalyzing && toposMode === "agentic" && (
             <div
-              onMouseDown={(e) => e.stopPropagation()}
               style={{
                 position: "absolute",
-                top: "16px",
-                left: "50%",
-                transform: "translateX(-50%)",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                background: "rgba(13, 17, 23, 0.75)",
+                backdropFilter: "blur(4px)",
                 display: "flex",
-                gap: "8px",
-                background: "rgba(22, 27, 34, 0.85)",
-                backdropFilter: "blur(8px)",
-                border: "1px solid var(--border-default)",
-                padding: "6px 12px",
-                borderRadius: "24px",
-                boxShadow: "0 8px 32px rgba(0, 0, 0, 0.5)",
-                zIndex: 10,
+                flexDirection: "column",
                 alignItems: "center",
+                justifyContent: "center",
+                zIndex: 30,
+                color: "var(--text-primary)",
               }}
             >
-              <span style={{ fontSize: "10px", fontWeight: 700, textTransform: "uppercase", color: "var(--text-secondary)", letterSpacing: "0.5px", marginRight: "6px" }}>
-                Filter Views:
-              </span>
-              {[
-                { key: "infrastructure", label: "Infrastructure", color: "#7B61FF", bgActive: "rgba(123, 97, 255, 0.2)", bgInactive: "rgba(123, 97, 255, 0.03)" },
-                { key: "pipeline", label: "Data Pipeline", color: "#00D4FF", bgActive: "rgba(0, 212, 255, 0.2)", bgInactive: "rgba(0, 212, 255, 0.03)" },
-                { key: "request-flow", label: "Request Flow", color: "#E0234E", bgActive: "rgba(224, 35, 78, 0.2)", bgInactive: "rgba(224, 35, 78, 0.03)" }
-              ].map(tier => {
-                const isActive = selectedTiers.includes(tier.key);
-                const count = getTierCount(tier.key);
-                return (
-                  <button
-                    key={tier.key}
-                    onClick={() => toggleTier(tier.key)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      background: isActive ? tier.bgActive : tier.bgInactive,
-                      border: `1px solid ${isActive ? tier.color : "var(--border-default)"}`,
-                      color: isActive ? "#ffffff" : "var(--text-secondary)",
-                      padding: "4px 12px",
-                      borderRadius: "16px",
-                      fontSize: "11px",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      transition: "all 0.2s ease",
-                      boxShadow: isActive ? `0 0 8px ${tier.color}44` : "none",
-                    }}
-                  >
-                    <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: tier.color }}></span>
-                    <span>{tier.label}</span>
-                    <span
-                      style={{
-                        background: "rgba(0, 0, 0, 0.3)",
-                        padding: "1px 6px",
-                        borderRadius: "10px",
-                        fontSize: "9px",
-                        color: "var(--text-secondary)",
-                        marginLeft: "2px",
-                      }}
-                    >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
+              <div
+                style={{
+                  width: "40px",
+                  height: "40px",
+                  border: "3px solid rgba(123, 97, 255, 0.2)",
+                  borderTopColor: "var(--accent-primary, #7b61ff)",
+                  borderRadius: "50%",
+                  animation: "spin 1s linear infinite",
+                  marginBottom: "16px",
+                }}
+              />
+              <style>{`
+                @keyframes spin {
+                  0% { transform: rotate(0deg); }
+                  100% { transform: rotate(360deg); }
+                }
+              `}</style>
+              <div style={{ fontWeight: 600, fontSize: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
+                <Sparkles size={16} className="pulse" />
+                <span>Running Agentic Analysis...</span>
+              </div>
+              <div style={{ fontSize: "11px", color: "var(--text-secondary)", marginTop: "6px" }}>
+                This may take a few seconds as the AI specialists review your code architecture.
+              </div>
             </div>
           )}
 
@@ -1423,7 +2399,42 @@ export default function App() {
             </div>
           )}
 
-          {diagram ? (
+          {/* Empty state when all tiers are deselected */}
+          {diagram && diagram.nodes.length > 0 && filteredNodes.length === 0 && (
+            <div
+              style={{
+                position: "absolute",
+                top: "50%",
+                left: "50%",
+                transform: "translate(-50%, -50%)",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: "12px",
+                color: "var(--text-secondary)",
+                textAlign: "center",
+                zIndex: 5,
+              }}
+            >
+              <Layers size={48} style={{ opacity: 0.2, color: "var(--accent)" }} />
+              <div style={{ fontSize: "16px", fontWeight: 600, color: "var(--text-primary)" }}>
+                No Layers Selected
+              </div>
+              <div style={{ fontSize: "12px", maxWidth: "280px", lineHeight: 1.5 }}>
+                All view layers are currently hidden. Click <strong>"Select All"</strong> or toggle individual layers in the Filter Views panel to display architecture components.
+              </div>
+              <button
+                className="btn btn-primary"
+                onClick={toggleAllTiers}
+                style={{ marginTop: "8px" }}
+              >
+                <Layers size={14} />
+                Show All Layers
+              </button>
+            </div>
+          )}
+
+          {diagram && diagram.nodes.length > 0 ? (
             <svg
               width="100%"
               height="100%"
@@ -1462,29 +2473,35 @@ export default function App() {
                   const xs = groupNodes.map((n) => n.x);
                   const ys = groupNodes.map((n) => n.y);
                   const minX = Math.min(...xs) - 45;
-                  const maxX = Math.max(...xs) + 195;
+                  const maxX = Math.max(...xs) + 325;
                   const minY = Math.min(...ys) - 45;
                   const maxY = Math.max(...ys) + 109;
 
                   return (
-                    <g key={group.id}>
+                    <g 
+                      key={group.id}
+                      onMouseDown={(e) => handleGroupMouseDown(e, group.id)}
+                      style={{ cursor: "move" }}
+                    >
                       <rect
                         x={minX}
                         y={minY}
                         width={maxX - minX}
                         height={maxY - minY}
                         fill={group.color}
-                        fillOpacity={0.02}
+                        fillOpacity={0.03}
                         stroke={group.color}
                         strokeDasharray="6,4"
                         strokeWidth={1.5}
                         rx={8}
-                        opacity={0.65}
+                        opacity={0.7}
+                        style={{ transition: "fill-opacity 0.2s" }}
                       />
-                      <foreignObject x={minX + 12} y={minY + 12} width={300} height={24}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "6px", color: group.color, fontSize: "11px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                      <foreignObject x={minX + 12} y={minY + 12} width={400} height={24} style={{ pointerEvents: "none" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", color: group.color, fontSize: "11px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.5px", userSelect: "none" }}>
                           {getToolLogo(group.agentId || "")}
                           <span>{group.label}</span>
+                          <span style={{ fontSize: "9px", opacity: 0.5, textTransform: "lowercase", marginLeft: "4px" }}>(drag group)</span>
                         </div>
                       </foreignObject>
                     </g>
@@ -1498,26 +2515,19 @@ export default function App() {
                   if (!sourceNode || !targetNode) return null;
 
                   // Source node output socket: right side middle
-                  const sx = sourceNode.x + 150;
+                  const sx = sourceNode.x + 280;
                   const sy = sourceNode.y + 32;
 
                   // Target node input socket: left side middle
                   const tx = targetNode.x;
                   const ty = targetNode.y + 32;
 
-                  // Control points for cubic bezier curves
-                  const dx = Math.abs(tx - sx) * 0.5;
-                  const cp1x = sx + dx;
-                  const cp1y = sy;
-                  const cp2x = tx - dx;
-                  const cp2y = ty;
-
                   const edgeStyle = getEdgeStyle(edge);
 
                   return (
                     <g key={`edge-${index}`} style={{ opacity: edgeStyle.opacity, transition: "opacity 0.2s" }}>
                       <path
-                        d={`M ${sx} ${sy} C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${tx} ${ty}`}
+                        d={getOrthogonalPath(sx, sy, tx, ty)}
                         fill="none"
                         stroke={edgeStyle.stroke}
                         strokeWidth={edgeStyle.width}
@@ -1565,12 +2575,12 @@ export default function App() {
                       key={node.id}
                       transform={`translate(${node.x}, ${node.y})`}
                       onMouseDown={(e) => handleNodeMouseDown(e, node.id)}
-                      style={{ cursor: "grab", opacity: nodeStyle.opacity, transition: "opacity 0.2s" }}
+                      style={{ cursor: "grab", opacity: nodeStyle.opacity }}
                     >
                       {/* Pulsing Modified Glow Outline */}
                       {isNodeModified(node) && (
                         <rect
-                          width={154}
+                          width={284}
                           height={68}
                           x={-2}
                           y={-2}
@@ -1582,9 +2592,9 @@ export default function App() {
                           pointerEvents="none"
                         />
                       )}
-
+ 
                       <rect
-                        width={150}
+                        width={280}
                         height={64}
                         rx={rx}
                         fill={nodeStyle.bg}
@@ -1602,7 +2612,7 @@ export default function App() {
                         </div>
                       </foreignObject>
                       {/* Tool Logo Badge */}
-                      <foreignObject x={124} y={8} width={18} height={18}>
+                      <foreignObject x={254} y={8} width={18} height={18}>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: "100%" }}>
                           {getToolLogo(node.agentId)}
                         </div>
@@ -1616,11 +2626,11 @@ export default function App() {
                         fontWeight={600}
                         fontFamily="var(--font-mono)"
                       >
-                        {node.label.length > 13 ? `${node.label.slice(0, 11)}...` : node.label}
+                        {node.label.length > 30 ? `${node.label.slice(0, 28)}...` : node.label}
                       </text>
                       <text x={42} y={44} fill="var(--text-secondary)" fontSize="10px">
-                        {node.sublabel.length > 18
-                          ? `${node.sublabel.slice(0, 16)}...`
+                        {node.sublabel.length > 36
+                          ? `${node.sublabel.slice(0, 34)}...`
                           : node.sublabel}
                       </text>
                     </g>
@@ -1641,22 +2651,48 @@ export default function App() {
                 textAlign: "center",
               }}
             >
-              <div
-                style={{
-                  fontSize: "36px",
-                  color: "var(--accent)",
-                  marginBottom: "12px",
-                  animation: "float-pulse 4s ease-in-out infinite",
-                }}
-              >
-                ⬡
-              </div>
-              <h3 style={{ color: "var(--text-primary)", fontWeight: 600, fontSize: "15px" }}>
-                No active session loaded
-              </h3>
-              <p style={{ maxWidth: "280px", fontSize: "12px", marginTop: "6px" }}>
-                Load the demo architecture stack or drag and drop local configuration files to begin.
-              </p>
+              {diagram ? (
+                <>
+                  <div style={{ fontSize: "36px", color: "var(--warning)", marginBottom: "12px" }}>⚠️</div>
+                  <h3 style={{ color: "var(--text-primary)", fontWeight: 600, fontSize: "15px" }}>
+                    {diagram.title || "No Supported Components Found"}
+                  </h3>
+                  <p style={{ maxWidth: "360px", fontSize: "12px", marginTop: "6px", lineHeight: "1.5" }}>
+                    We scanned the workspace but didn't detect any configuration files for Terraform, Kubernetes, Docker, Airflow, or supported web frameworks.
+                  </p>
+                  {diagram.metadata?.sourceFiles && diagram.metadata.sourceFiles.length > 0 && (
+                    <div style={{ marginTop: "16px", maxWidth: "400px", textAlign: "left", background: "var(--bg-secondary)", border: "1px solid var(--border-default)", borderRadius: "6px", padding: "10px" }}>
+                      <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
+                        Scanned Files ({diagram.metadata.sourceFiles.length}):
+                      </span>
+                      <ul style={{ margin: 0, paddingLeft: "16px", fontSize: "10px", color: "var(--text-secondary)", maxHeight: "120px", overflowY: "auto", fontFamily: "var(--font-mono)" }}>
+                        {diagram.metadata.sourceFiles.map((file: string, idx: number) => (
+                          <li key={idx} style={{ marginBottom: "2px" }}>{file}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div
+                    style={{
+                      fontSize: "36px",
+                      color: "var(--accent)",
+                      marginBottom: "12px",
+                      animation: "float-pulse 4s ease-in-out infinite",
+                    }}
+                  >
+                    ⬡
+                  </div>
+                  <h3 style={{ color: "var(--text-primary)", fontWeight: 600, fontSize: "15px" }}>
+                    No active session loaded
+                  </h3>
+                  <p style={{ maxWidth: "280px", fontSize: "12px", marginTop: "6px" }}>
+                    Load the demo architecture stack or drag and drop local configuration files to begin.
+                  </p>
+                </>
+              )}
             </div>
           )}
 
@@ -1669,21 +2705,30 @@ export default function App() {
                 bottom: "16px",
                 right: "16px",
                 display: "flex",
-                gap: "6px",
-                background: "var(--bg-secondary)",
-                border: "1px solid var(--border-default)",
-                padding: "4px",
-                borderRadius: "6px",
-                boxShadow: "0 4px 12px rgba(0, 0, 0, 0.4)",
+                alignItems: "center",
+                gap: "4px",
+                zIndex: 10,
               }}
             >
-              <button className="btn" style={{ padding: "6px" }} onClick={() => handleZoom(1.2)}>
+              <span style={{
+                fontSize: "10px",
+                fontWeight: 600,
+                color: "var(--text-secondary)",
+                background: "rgba(13, 17, 23, 0.85)",
+                padding: "4px 8px",
+                borderRadius: "4px",
+                border: "1px solid var(--border-default)",
+                fontFamily: "var(--font-mono)",
+                minWidth: "40px",
+                textAlign: "center",
+              }}>{Math.round(zoom * 100)}%</span>
+              <button className="btn" style={{ padding: "6px" }} onClick={() => handleZoom(1.2)} title="Zoom In">
                 <ZoomIn size={14} />
               </button>
-              <button className="btn" style={{ padding: "6px" }} onClick={() => handleZoom(0.8)}>
+              <button className="btn" style={{ padding: "6px" }} onClick={() => handleZoom(0.8)} title="Zoom Out">
                 <ZoomOut size={14} />
               </button>
-              <button className="btn" style={{ padding: "6px" }} onClick={handleResetZoom}>
+              <button className="btn" style={{ padding: "6px", display: "flex", alignItems: "center", gap: "4px" }} onClick={handleResetZoom} title="Fit to Screen">
                 <Maximize2 size={14} />
               </button>
             </div>
@@ -1696,7 +2741,7 @@ export default function App() {
             if (xs.length === 0 || ys.length === 0) return null;
 
             const minX = Math.min(...xs) - 150;
-            const maxX = Math.max(...xs) + 250;
+            const maxX = Math.max(...xs) + 330;
             const minY = Math.min(...ys) - 150;
             const maxY = Math.max(...ys) + 250;
 
@@ -1723,6 +2768,8 @@ export default function App() {
 
             return (
               <div
+                onMouseDown={handleMinimapMouseDown}
+                onMouseMove={handleMinimapMouseMove}
                 style={{
                   position: "absolute",
                   bottom: "16px",
@@ -1734,7 +2781,8 @@ export default function App() {
                   borderRadius: "6px",
                   overflow: "hidden",
                   boxShadow: "0 4px 16px rgba(0,0,0,0.5)",
-                  pointerEvents: "none",
+                  pointerEvents: "all",
+                  cursor: "crosshair",
                   userSelect: "none",
                   zIndex: 10,
                 }}
@@ -1746,7 +2794,7 @@ export default function App() {
                     const gXs = groupNodes.map((n) => n.x);
                     const gYs = groupNodes.map((n) => n.y);
                     const gMinX = Math.min(...gXs) - 40;
-                    const gMaxX = Math.max(...gXs) + 190;
+                    const gMaxX = Math.max(...gXs) + 320;
                     const gMinY = Math.min(...gYs) - 40;
                     const gMaxY = Math.max(...gYs) + 104;
 
@@ -1780,7 +2828,7 @@ export default function App() {
                         key={`mini-node-${node.id}`}
                         x={nx}
                         y={ny}
-                        width={150 * scale}
+                        width={280 * scale}
                         height={64 * scale}
                         fill={catColor.bg}
                         stroke={catColor.border}
@@ -1804,6 +2852,39 @@ export default function App() {
               </div>
             );
           })()}
+
+          {isServerOffline && (
+            <div
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                background: "rgba(13, 17, 23, 0.75)",
+                backdropFilter: "blur(4px)",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "#ffffff",
+                zIndex: 100,
+                textAlign: "center",
+                padding: "24px",
+              }}
+            >
+              <div style={{ fontSize: "48px", marginBottom: "16px" }}>⚠️</div>
+              <h2 style={{ fontSize: "20px", fontWeight: 700, color: "var(--text-primary)" }}>
+                Local API Server Offline
+              </h2>
+              <p style={{ maxWidth: "340px", fontSize: "13px", color: "var(--text-secondary)", marginTop: "8px", lineHeight: "1.5" }}>
+                The connection to the local Topos service was lost. You can close this tab, or it will automatically reconnect once you restart the service:
+              </p>
+              <code style={{ background: "var(--bg-primary)", border: "1px solid var(--border-default)", padding: "6px 12px", borderRadius: "4px", fontSize: "12px", color: "var(--accent)", marginTop: "12px", fontFamily: "var(--font-mono)" }}>
+                topos serve
+              </code>
+            </div>
+          )}
         </main>
 
         {/* Right Details / Findings Panel */}
@@ -1833,6 +2914,7 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Standard metadata box */}
                 <div
                   style={{
                     background: "var(--bg-tertiary)",
@@ -1845,15 +2927,82 @@ export default function App() {
                     <span style={{ color: "var(--text-secondary)" }}>Category</span>
                     <span style={{ textTransform: "capitalize", fontWeight: 600 }}>{selectedNode.category}</span>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
-                    <span style={{ color: "var(--text-secondary)" }}>Provider</span>
-                    <span style={{ fontWeight: 600 }}>AWS</span>
-                  </div>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ color: "var(--text-secondary)" }}>Details</span>
-                    <span style={{ color: "var(--text-secondary)" }}>{selectedNode.sublabel}</span>
+                    <span style={{ color: "var(--text-secondary)" }}>Provider</span>
+                    <span style={{ fontWeight: 600 }}>{getNodeProvider(selectedNode)}</span>
                   </div>
                 </div>
+
+                {/* Developer Architecture Insights Panel */}
+                {(() => {
+                  const rich = getRichNodeDetails(selectedNode);
+                  return (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      
+                      {/* Description */}
+                      <div style={{ fontSize: "12px", color: "var(--text-secondary)", lineHeight: "1.4", background: "rgba(255, 255, 255, 0.02)", padding: "8px", borderRadius: "4px", border: "1px dashed var(--border-default)" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "4px", fontWeight: 600, color: "var(--text-primary)", marginBottom: "4px", fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                          <FileText size={11} style={{ color: "var(--accent)" }} />
+                          <span>Component Purpose</span>
+                        </div>
+                        {rich.description}
+                      </div>
+
+                      {/* Framework */}
+                      {rich.framework && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                          <span style={{ fontSize: "10px", color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600, letterSpacing: "0.5px" }}>Framework / Runtime</span>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "var(--text-primary)", background: "rgba(63, 185, 80, 0.08)", border: "1px solid rgba(63, 185, 80, 0.25)", padding: "6px 10px", borderRadius: "4px", width: "fit-content", fontWeight: 600 }}>
+                            <Cpu size={13} style={{ color: "var(--success)" }} />
+                            <span>{rich.framework}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Design Patterns */}
+                      {rich.designPatterns && rich.designPatterns.length > 0 && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                          <span style={{ fontSize: "10px", color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600, letterSpacing: "0.5px" }}>Design Patterns</span>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                            {rich.designPatterns.map((pat: string, i: number) => (
+                              <span key={i} style={{ fontSize: "10px", padding: "2px 6px", borderRadius: "4px", background: "rgba(123, 97, 255, 0.12)", border: "1px solid rgba(123, 97, 255, 0.25)", color: "#9e8cfc", fontWeight: 500 }}>
+                                {pat}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Databases / State / ORM */}
+                      {rich.dbOrms && rich.dbOrms.length > 0 && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                          <span style={{ fontSize: "10px", color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600, letterSpacing: "0.5px" }}>State & Databases</span>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                            {rich.dbOrms.map((db: string, i: number) => (
+                              <span key={i} style={{ fontSize: "10px", padding: "2px 6px", borderRadius: "4px", background: "rgba(56, 189, 248, 0.12)", border: "1px solid rgba(56, 189, 248, 0.25)", color: "#38bdf8", fontWeight: 500 }}>
+                                {db}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Auth & Security */}
+                      {rich.authSecurity && rich.authSecurity.length > 0 && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                          <span style={{ fontSize: "10px", color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600, letterSpacing: "0.5px" }}>Security & Auth</span>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                            {rich.authSecurity.map((sec: string, i: number) => (
+                              <span key={i} style={{ fontSize: "10px", padding: "2px 6px", borderRadius: "4px", background: "rgba(234, 179, 8, 0.12)", border: "1px solid rgba(234, 179, 8, 0.25)", color: "#f5c71a", fontWeight: 500 }}>
+                                {sec}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Warnings linked to this node */}
                 <div>
@@ -1946,113 +3095,135 @@ export default function App() {
                {/* Tab Content */}
               <div style={{ flex: 1, overflowY: "auto", padding: "8px" }}>
                 {activeTab === "warnings" ? (
-                  filteredWarnings && filteredWarnings.length > 0 ? (
-                    filteredWarnings.map((w, idx) => {
-                      const warningId = `${w.ruleId}-${w.sourceRef}-${idx}`;
-                      const isExpanded = expandedWarningId === warningId;
-
-                      return (
-                        <div
-                          key={idx}
-                          className="card"
-                          onClick={() => setExpandedWarningId(isExpanded ? null : warningId)}
-                          style={{
-                            margin: "6px 0",
-                            cursor: "pointer",
-                            transition: "all 0.2s ease",
-                            borderLeft: `3px solid ${
-                              w.severity === "critical" || w.severity === "high"
-                                ? "var(--danger)"
-                                : w.severity === "medium"
-                                ? "var(--warning)"
-                                : "var(--info)"
-                            }`,
-                            boxShadow: isExpanded ? "0 4px 12px rgba(0,0,0,0.15)" : "none",
-                            borderColor: isExpanded ? "var(--accent)" : "var(--border-default)",
-                          }}
-                        >
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                            <span
-                              style={{
-                                fontSize: "9px",
-                                fontFamily: "var(--font-mono)",
-                                color: "var(--text-secondary)",
-                              }}
-                            >
-                              {w.ruleId}
-                            </span>
-                            <span
-                              style={{
-                                fontSize: "10px",
-                                fontWeight: 700,
-                                textTransform: "uppercase",
-                                color:
-                                  w.severity === "critical" || w.severity === "high"
-                                    ? "var(--danger)"
-                                    : w.severity === "medium"
-                                    ? "var(--warning)"
-                                    : "var(--info)",
-                              }}
-                            >
-                              {w.severity}
-                            </span>
-                          </div>
-                          <h4 style={{ fontSize: "12px", fontWeight: 600, marginTop: "4px" }}>{w.title}</h4>
-                          <p style={{ color: "var(--text-secondary)", fontSize: "11px", marginTop: "4px" }}>
-                            {w.detail}
-                          </p>
-
-                          {/* Expanded Diff and Action Area */}
-                          {isExpanded && (
-                            <div style={{ marginTop: "12px", display: "flex", flexDirection: "column", gap: "8px" }} onClick={(e) => e.stopPropagation()}>
-                              {w.fixDiff && (
-                                <>
-                                  <div style={{ fontSize: "10px", fontWeight: 600, color: "var(--text-primary)" }}>Suggested Fix Diff:</div>
-                                  <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "10px", fontFamily: "var(--font-mono)" }}>
-                                    <div style={{ background: "rgba(248, 81, 73, 0.08)", border: "1px solid rgba(248, 81, 73, 0.2)", borderRadius: "4px", padding: "6px" }}>
-                                      <div style={{ color: "var(--danger)", fontWeight: "bold", marginBottom: "2px" }}>- Original:</div>
-                                      <div style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}>{w.fixDiff.before}</div>
-                                    </div>
-                                    <div style={{ background: "rgba(63, 185, 80, 0.08)", border: "1px solid rgba(63, 185, 80, 0.2)", borderRadius: "4px", padding: "6px" }}>
-                                      <div style={{ color: "var(--success)", fontWeight: "bold", marginBottom: "2px" }}>+ Proposed:</div>
-                                      <div style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}>{w.fixDiff.after}</div>
-                                    </div>
-                                  </div>
-                                  <button
-                                    className="btn btn-primary"
-                                    style={{ width: "100%", padding: "4px 8px", fontSize: "11px" }}
-                                    onClick={() => handleApplyFix(w)}
-                                  >
-                                    Apply Security Fix
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          )}
-
-                          {w.sourceRef && (
-                            <div
-                              style={{
-                                fontFamily: "var(--font-mono)",
-                                fontSize: "10px",
-                                color: "var(--accent)",
-                                marginTop: "8px",
-                                background: "var(--bg-primary)",
-                                padding: "4px 6px",
-                                borderRadius: "3px",
-                              }}
-                            >
-                              {w.sourceRef}
-                            </div>
-                          )}
+                  <>
+                    {diagram?.metadata?.agenticWarnings && diagram.metadata.agenticWarnings.length > 0 && (
+                      <div style={{
+                        margin: "6px",
+                        padding: "8px",
+                        background: "rgba(210, 153, 34, 0.1)",
+                        border: "1px solid rgba(210, 153, 34, 0.3)",
+                        borderRadius: "6px",
+                        fontSize: "11px",
+                        color: "var(--warning)",
+                        marginBottom: "10px"
+                      }}>
+                        <div style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: "4px", marginBottom: "3px" }}>
+                          <AlertTriangle size={12} />
+                          <span>Agentic Warning</span>
                         </div>
-                      );
-                    })
-                  ) : (
-                    <div style={{ padding: "24px", textAlign: "center", color: "var(--text-secondary)" }}>
-                      No warnings detected.
-                    </div>
-                  )
+                        {diagram.metadata.agenticWarnings.map((warn, i) => (
+                          <div key={i} style={{ marginTop: "2px" }}>• {warn}</div>
+                        ))}
+                      </div>
+                    )}
+                    {filteredWarnings && filteredWarnings.length > 0 ? (
+                      filteredWarnings.map((w, idx) => {
+                        const warningId = `${w.ruleId}-${w.sourceRef}-${idx}`;
+                        const isExpanded = expandedWarningId === warningId;
+
+                        return (
+                          <div
+                            key={idx}
+                            className="card"
+                            onClick={() => setExpandedWarningId(isExpanded ? null : warningId)}
+                            style={{
+                              margin: "6px 0",
+                              cursor: "pointer",
+                              transition: "all 0.2s ease",
+                              borderLeft: `3px solid ${
+                                w.severity === "critical" || w.severity === "high"
+                                  ? "var(--danger)"
+                                  : w.severity === "medium"
+                                  ? "var(--warning)"
+                                  : "var(--info)"
+                              }`,
+                              boxShadow: isExpanded ? "0 4px 12px rgba(0,0,0,0.15)" : "none",
+                              borderColor: isExpanded ? "var(--accent)" : "var(--border-default)",
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                              <span
+                                style={{
+                                  fontSize: "9px",
+                                  fontFamily: "var(--font-mono)",
+                                  color: "var(--text-secondary)",
+                                }}
+                              >
+                                {w.ruleId}
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: "10px",
+                                  fontWeight: 700,
+                                  textTransform: "uppercase",
+                                  color:
+                                    w.severity === "critical" || w.severity === "high"
+                                      ? "var(--danger)"
+                                      : w.severity === "medium"
+                                      ? "var(--warning)"
+                                      : "var(--info)",
+                                }}
+                              >
+                                {w.severity}
+                              </span>
+                            </div>
+                            <h4 style={{ fontSize: "12px", fontWeight: 600, marginTop: "4px" }}>{w.title}</h4>
+                            <p style={{ color: "var(--text-secondary)", fontSize: "11px", marginTop: "4px" }}>
+                              {w.detail}
+                            </p>
+
+                            {/* Expanded Diff and Action Area */}
+                            {isExpanded && (
+                              <div style={{ marginTop: "12px", display: "flex", flexDirection: "column", gap: "8px" }} onClick={(e) => e.stopPropagation()}>
+                                {w.fixDiff && (
+                                  <>
+                                    <div style={{ fontSize: "10px", fontWeight: 600, color: "var(--text-primary)" }}>Suggested Fix Diff:</div>
+                                    <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "10px", fontFamily: "var(--font-mono)" }}>
+                                      <div style={{ background: "rgba(248, 81, 73, 0.08)", border: "1px solid rgba(248, 81, 73, 0.2)", borderRadius: "4px", padding: "6px" }}>
+                                        <div style={{ color: "var(--danger)", fontWeight: "bold", marginBottom: "2px" }}>- Original:</div>
+                                        <div style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}>{w.fixDiff.before}</div>
+                                      </div>
+                                      <div style={{ background: "rgba(63, 185, 80, 0.08)", border: "1px solid rgba(63, 185, 80, 0.2)", borderRadius: "4px", padding: "6px" }}>
+                                        <div style={{ color: "var(--success)", fontWeight: "bold", marginBottom: "2px" }}>+ Proposed:</div>
+                                        <div style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}>{w.fixDiff.after}</div>
+                                      </div>
+                                    </div>
+                                    <button
+                                      className="btn btn-primary"
+                                      style={{ width: "100%", padding: "4px 8px", fontSize: "11px" }}
+                                      onClick={() => handleApplyFix(w)}
+                                    >
+                                      Apply Security Fix
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            )}
+
+                            {w.sourceRef && (
+                              <div
+                                style={{
+                                  fontFamily: "var(--font-mono)",
+                                  fontSize: "10px",
+                                  color: "var(--accent)",
+                                  marginTop: "8px",
+                                  background: "var(--bg-primary)",
+                                  padding: "4px 6px",
+                                  borderRadius: "3px",
+                                }}
+                              >
+                                {w.sourceRef}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <div style={{ padding: "24px", textAlign: "center", color: "var(--text-secondary)" }}>
+                        No warnings detected.
+                      </div>
+                    )}
+                  </>
                 ) : diagram?.suggestions && diagram.suggestions.length > 0 ? (
                   diagram.suggestions.map((s, idx) => (
                     <div key={idx} className="card" style={{ margin: "6px 0" }}>

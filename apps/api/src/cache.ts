@@ -11,13 +11,13 @@ const cacheStore = new Map<string, CacheEntry>();
 /**
  * Computes a unique cache key based on the agent ID and the sorted content hashes of its input files.
  */
-export function getCacheKey(agentId: string, files: AgentFile[]): string {
+export function getCacheKey(agentId: string, files: AgentFile[], mode?: string): string {
   const hashes = files.map(f => {
     const hash = crypto.createHash("md5").update(f.content).digest("hex");
     return `${f.filename}:${hash}`;
   });
   hashes.sort();
-  return `${agentId}-${hashes.join("|")}`;
+  return `${agentId}-${mode || "regular"}-${hashes.join("|")}`;
 }
 
 /**

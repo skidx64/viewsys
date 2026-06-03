@@ -2,19 +2,19 @@ import fs from "fs";
 import path from "path";
 import { Response } from "express";
 import { orchestrate } from "./orchestrator";
-import { runTerraformAgent } from "./agents/terraformAgent";
-import { runKubernetesAgent } from "./agents/kubernetesAgent";
-import { runDockerAgent } from "./agents/dockerAgent";
-import { runCloudFormationAgent } from "./agents/cloudformationAgent";
-import { runPulumiAgent } from "./agents/pulumiAgent";
-import { runCDKAgent } from "./agents/cdkAgent";
-import { runAnsibleAgent } from "./agents/ansibleAgent";
-import { runHelmAgent } from "./agents/helmAgent";
-import { runAirflowAgent } from "./agents/airflowAgent";
-import { runDBTAgent } from "./agents/dbtAgent";
-import { runSparkAgent } from "./agents/sparkAgent";
-import { runGlueAgent } from "./agents/glueAgent";
-import { runFlinkAgent } from "./agents/flinkAgent";
+import { runTerraformParser } from "./parsers/infrastructure/terraformParser";
+import { runKubernetesParser } from "./parsers/infrastructure/kubernetesParser";
+import { runDockerParser } from "./parsers/infrastructure/dockerParser";
+import { runCloudFormationParser } from "./parsers/infrastructure/cloudformationParser";
+import { runPulumiParser } from "./parsers/infrastructure/pulumiParser";
+import { runCDKParser } from "./parsers/infrastructure/cdkParser";
+import { runAnsibleParser } from "./parsers/infrastructure/ansibleParser";
+import { runHelmParser } from "./parsers/infrastructure/helmParser";
+import { runAirflowParser } from "./parsers/data/airflowParser";
+import { runDBTParser } from "./parsers/data/dbtParser";
+import { runSparkParser } from "./parsers/data/sparkParser";
+import { runGlueParser } from "./parsers/data/glueParser";
+import { runFlinkParser } from "./parsers/data/flinkParser";
 import { getCacheKey, getCachedOutput, setCachedOutput } from "./cache";
 import { synthesize } from "./synthesis";
 import { AgentOutput } from "@topos/shared";
@@ -22,7 +22,8 @@ import { AgentOutput } from "@topos/shared";
 let sseClients: Response[] = [];
 let watchDebounceTimer: NodeJS.Timeout | null = null;
 
-export function registerSseClient(res: Response) {
+export function registerSseClient(res: Response, options: any = {}) {
+  (res as any).toposOptions = options;
   sseClients.push(res);
   console.log(`SSE Watcher: Client connected. Total: ${sseClients.length}`);
 }
@@ -48,35 +49,47 @@ async function performDirAnalysisAndBroadcast(dirPath: string) {
 
     const startTime = Date.now();
     const plan = orchestrate(files);
+    
+    // Read options from first active SSE client to inherit key and mode configurations
+    const activeClient = sseClients[0] as any;
+    const clientOptions = activeClient?.toposOptions || {};
+
     const agentPromises = plan.routes.map(async (route) => {
       const agentInput = {
         agentId: route.agentId,
         format: route.format,
         files: route.files,
-        options: { maxNodes: 20, minSeverity: "low" as any, includeOptimizations: true },
+        options: {
+          maxNodes: 20,
+          minSeverity: "low" as any,
+          includeOptimizations: true,
+          toposMode: clientOptions.toposMode || "regular",
+          geminiKey: clientOptions.geminiKey,
+          anthropicKey: clientOptions.anthropicKey,
+        },
         sessionId: "watch-session",
       };
 
-      const cacheKey = getCacheKey(route.agentId, route.files);
+      const cacheKey = getCacheKey(route.agentId, route.files, clientOptions.toposMode || "regular");
       const cached = getCachedOutput(cacheKey);
       if (cached) {
         return cached;
       }
 
       let output: AgentOutput;
-      if (route.agentId === "terraform-agent-v1") output = await runTerraformAgent(agentInput);
-      else if (route.agentId === "kubernetes-agent") output = await runKubernetesAgent(agentInput);
-      else if (route.agentId === "docker-compose-agent") output = await runDockerAgent(agentInput);
-      else if (route.agentId === "cloudformation-agent") output = await runCloudFormationAgent(agentInput);
-      else if (route.agentId === "pulumi-agent-v1") output = await runPulumiAgent(agentInput);
-      else if (route.agentId === "cdk-agent-v1") output = await runCDKAgent(agentInput);
-      else if (route.agentId === "ansible-agent-v1") output = await runAnsibleAgent(agentInput);
-      else if (route.agentId === "helm-agent-v1") output = await runHelmAgent(agentInput);
-      else if (route.agentId === "airflow-agent-v1") output = await runAirflowAgent(agentInput);
-      else if (route.agentId === "dbt-agent-v1") output = await runDBTAgent(agentInput);
-      else if (route.agentId === "spark-agent-v1") output = await runSparkAgent(agentInput);
-      else if (route.agentId === "glue-agent-v1") output = await runGlueAgent(agentInput);
-      else if (route.agentId === "flink-agent-v1") output = await runFlinkAgent(agentInput);
+      if (route.agentId === "terraform-agent-v1") output = await runTerraformParser(agentInput);
+      else if (route.agentId === "kubernetes-agent") output = await runKubernetesParser(agentInput);
+      else if (route.agentId === "docker-compose-agent") output = await runDockerParser(agentInput);
+      else if (route.agentId === "cloudformation-agent") output = await runCloudFormationParser(agentInput);
+      else if (route.agentId === "pulumi-agent-v1") output = await runPulumiParser(agentInput);
+      else if (route.agentId === "cdk-agent-v1") output = await runCDKParser(agentInput);
+      else if (route.agentId === "ansible-agent-v1") output = await runAnsibleParser(agentInput);
+      else if (route.agentId === "helm-agent-v1") output = await runHelmParser(agentInput);
+      else if (route.agentId === "airflow-agent-v1") output = await runAirflowParser(agentInput);
+      else if (route.agentId === "dbt-agent-v1") output = await runDBTParser(agentInput);
+      else if (route.agentId === "spark-agent-v1") output = await runSparkParser(agentInput);
+      else if (route.agentId === "glue-agent-v1") output = await runGlueParser(agentInput);
+      else if (route.agentId === "flink-agent-v1") output = await runFlinkParser(agentInput);
       else throw new Error(`Agent ${route.agentId} not implemented`);
 
       setCachedOutput(cacheKey, output);
@@ -100,27 +113,34 @@ async function performDirAnalysisAndBroadcast(dirPath: string) {
   }
 }
 
+const watchedDirs = new Set<string>();
+
 /**
  * Sets up a file system watcher for a directory.
  */
 export function setupWatcher(dirPath: string) {
-  if (!fs.existsSync(dirPath)) {
-    console.warn(`SSE Watcher: Directory ${dirPath} does not exist. Watcher skipped.`);
+  const resolved = path.resolve(dirPath);
+  if (watchedDirs.has(resolved)) {
+    return; // Already watching this directory
+  }
+  if (!fs.existsSync(resolved)) {
+    console.warn(`SSE Watcher: Directory ${resolved} does not exist. Watcher skipped.`);
     return;
   }
 
-  console.log(`SSE Watcher: Watching directory ${dirPath} for modifications...`);
+  watchedDirs.add(resolved);
+  console.log(`SSE Watcher: Watching directory ${resolved} for modifications...`);
   
-  fs.watch(dirPath, { recursive: false }, (eventType, filename) => {
+  fs.watch(resolved, { recursive: false }, (eventType, filename) => {
     if (!filename) return;
     const ext = filename.split(".").pop()?.toLowerCase();
     if (!["tf", "yaml", "yml", "ts", "js", "py", "sql", "scala", "java"].includes(ext || "")) return;
 
-    console.log(`SSE Watcher: Detected ${eventType} on ${filename}. Debouncing re-analysis...`);
+    console.log(`SSE Watcher: Detected ${eventType} on ${filename} inside ${resolved}. Debouncing re-analysis...`);
     
     if (watchDebounceTimer) clearTimeout(watchDebounceTimer);
     watchDebounceTimer = setTimeout(() => {
-      performDirAnalysisAndBroadcast(dirPath);
+      performDirAnalysisAndBroadcast(resolved);
     }, 800); // 800ms debounce
   });
 }

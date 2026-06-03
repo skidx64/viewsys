@@ -7,6 +7,7 @@ import {
   AgentSuggestion,
   NodeCategory
 } from "@topos/shared";
+import { callLLMParser } from "../../llmClient";
 
 function getCategory(operatorName: string): NodeCategory {
   const op = operatorName.toLowerCase();
@@ -17,13 +18,60 @@ function getCategory(operatorName: string): NodeCategory {
   return "compute";
 }
 
-export async function runAirflowAgent(input: AgentInput): Promise<AgentOutput> {
+export async function runAirflowParser(input: AgentInput): Promise<AgentOutput> {
   const startTime = Date.now();
   const parseErrors: string[] = [];
   const nodes: AgentNode[] = [];
   const edges: AgentEdge[] = [];
   const warnings: AgentWarning[] = [];
   const suggestions: AgentSuggestion[] = [];
+
+  const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
+  const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
+
+  if (input.options.toposMode === "agentic" && provider && apiKey) {
+    try {
+      const systemPrompt = `You are the Topos Apache Airflow Specialist Agent. Analyze the uploaded Python DAG files.
+Return a valid JSON object matching the Topos AgentOutput schema:
+{
+  "nodes": [
+    { "id": "af-task-...", "label": "...", "sublabel": "...", "category": "compute|storage|network|database|ingress|queue|monitor|security|container|source|sink|transform", "sourceRef": "file:line" }
+  ],
+  "edges": [
+    { "from": "af-task-...", "to": "af-task-...", "label": "..." }
+  ],
+  "warnings": [
+    { "ruleId": "AF-...", "severity": "critical|high|medium|low", "title": "...", "detail": "...", "sourceRef": "file:line", "nodeIds": ["af-task-..."] }
+  ],
+  "suggestions": [
+    { "icon": "💡", "title": "...", "detail": "...", "category": "cost|performance|reliability|observability|security" }
+  ]
+}
+
+Ensure you link any warnings to the created node IDs. Prefix all node IDs with 'af-task-'.`;
+
+      const filesPrompt = input.files.map(f => `=== FILE: ${f.filename} ===\n${f.content}\n`).join("\n");
+      const response = await callLLMParser(provider, apiKey, systemPrompt, filesPrompt);
+      if (response && Array.isArray(response.nodes)) {
+        return {
+          agentId: input.agentId,
+          format: "airflow",
+          nodes: response.nodes,
+          edges: response.edges || [],
+          warnings: response.warnings || [],
+          suggestions: response.suggestions || [],
+          metadata: {
+            confidence: 0.95,
+            parseErrors: [],
+            truncated: false,
+            durationMs: Date.now() - startTime,
+          }
+        };
+      }
+    } catch (err: any) {
+      parseErrors.push(`LLM Agentic analysis failed: ${err.message}. Falling back to rule engine.`);
+    }
+  }
 
   for (const file of input.files) {
     try {

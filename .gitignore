@@ -17,4 +17,6 @@ Implemntation.md
 implementation_plan.md
 walkthrough.md
 task.md
+.topos-cache.json
+*.cache.json
 
