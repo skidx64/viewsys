@@ -5,7 +5,7 @@ import {
   AgentEdge,
   AgentWarning,
   AgentSuggestion,
-} from "@topos/shared";
+} from "@drawsys/shared";
 import { callLLMParser } from "../../llmClient";
 
 export async function runObservabilityParser(input: AgentInput): Promise<AgentOutput> {
@@ -19,9 +19,9 @@ export async function runObservabilityParser(input: AgentInput): Promise<AgentOu
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.toposMode === "agentic" && provider && apiKey) {
+  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
     try {
-      const systemPrompt = `You are the Topos Observability Specialist Parser. Analyze the uploaded logging, monitoring, and alerting files.
+      const systemPrompt = `You are the Drawsys Observability Specialist Parser. Analyze the uploaded logging, monitoring, and alerting files.
 
 Identify:
 1. Logging framework: Winston, Pino, Bunyan, Morgan, Log4j, SLF4J, Python logging, Logback, Serilog.
@@ -32,7 +32,7 @@ Identify:
 6. Health check endpoints: /health, /ready, /live, /status.
 7. Distributed tracing: OpenTelemetry, Jaeger, Zipkin, X-Ray, trace IDs in logs.
 
-Return a valid JSON object matching the Topos schema. Prefix all node IDs with 'obs-'.
+Return a valid JSON object matching the Drawsys schema. Prefix all node IDs with 'obs-'.
 Create descriptive sublabels like "Winston | JSON structured | CloudWatch transport".`;
 
       const filesPrompt = input.files.map(f => `=== FILE: ${f.filename} ===\n${f.content}\n`).join("\n");

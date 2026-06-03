@@ -3,7 +3,7 @@ dist/
 build/
 .env
 .env.local
-topos-output/
+drawsys-output/
 *.log
 .DS_Store
 npm-debug.log*
@@ -17,6 +17,6 @@ Implemntation.md
 implementation_plan.md
 walkthrough.md
 task.md
-.topos-cache.json
+.drawsys-cache.json
 *.cache.json
 

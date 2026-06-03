@@ -6,7 +6,7 @@ import {
   AgentWarning,
   AgentSuggestion,
   NodeCategory
-} from "@topos/shared";
+} from "@drawsys/shared";
 import { callLLMParser } from "../../llmClient";
 
 function getCategory(operatorName: string): NodeCategory {
@@ -29,10 +29,10 @@ export async function runAirflowParser(input: AgentInput): Promise<AgentOutput> 
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.toposMode === "agentic" && provider && apiKey) {
+  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
     try {
-      const systemPrompt = `You are the Topos Apache Airflow Specialist Agent. Analyze the uploaded Python DAG files.
-Return a valid JSON object matching the Topos AgentOutput schema:
+      const systemPrompt = `You are the Drawsys Apache Airflow Specialist Agent. Analyze the uploaded Python DAG files.
+Return a valid JSON object matching the Drawsys AgentOutput schema:
 {
   "nodes": [
     { "id": "af-task-...", "label": "...", "sublabel": "...", "category": "compute|storage|network|database|ingress|queue|monitor|security|container|source|sink|transform", "sourceRef": "file:line" }

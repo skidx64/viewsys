@@ -1,5 +1,5 @@
 import yaml from "js-yaml";
-import { DiagramNode, SecurityWarning, Severity } from "@topos/shared";
+import { DiagramNode, SecurityWarning, Severity } from "@drawsys/shared";
 
 interface CustomRule {
   ruleId: string;
@@ -18,7 +18,7 @@ interface CustomRulesConfig {
 }
 
 /**
- * Parses topos-rules.yaml and applies custom checks to the synthesized diagram nodes.
+ * Parses drawsys-rules.yaml and applies custom checks to the synthesized diagram nodes.
  */
 export function applyCustomRules(
   yamlContent: string,

@@ -5,7 +5,7 @@ import {
   AgentEdge,
   AgentWarning,
   AgentSuggestion
-} from "@topos/shared";
+} from "@drawsys/shared";
 import yaml from "js-yaml";
 import { DockerComposeIR, checkDockerRules, DockerComposeService } from "../../rules/dockerRules";
 import { callLLMParser } from "../../llmClient";
@@ -57,11 +57,11 @@ export async function runDockerParser(input: AgentInput): Promise<AgentOutput> {
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.toposMode === "agentic" && provider && apiKey) {
+  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
     // --- Layer 2: LLM Agentic Analysis ---
     try {
-      const systemPrompt = `You are the Topos Docker Compose Specialist Agent. Analyze the uploaded docker-compose config files.
-Return a valid JSON object matching the Topos AgentOutput schema:
+      const systemPrompt = `You are the Drawsys Docker Compose Specialist Agent. Analyze the uploaded docker-compose config files.
+Return a valid JSON object matching the Drawsys AgentOutput schema:
 {
   "nodes": [
     { "id": "docker-svc-...", "label": "...", "sublabel": "...", "category": "compute|storage|network|database|ingress|queue|monitor|security|container", "sourceRef": "file:line" }

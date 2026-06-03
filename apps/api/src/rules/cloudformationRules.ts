@@ -1,4 +1,4 @@
-import { AgentWarning, Severity } from "@topos/shared";
+import { AgentWarning, Severity } from "@drawsys/shared";
 
 export interface CloudFormationResource {
   logicalId: string;

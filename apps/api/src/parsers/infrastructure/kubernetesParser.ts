@@ -6,7 +6,7 @@ import {
   AgentWarning,
   AgentSuggestion,
   NodeCategory
-} from "@topos/shared";
+} from "@drawsys/shared";
 import yaml from "js-yaml";
 import { K8sDocument, checkK8sRules } from "../../rules/kubernetesRules";
 import { callLLMParser } from "../../llmClient";
@@ -77,11 +77,11 @@ export async function runKubernetesParser(input: AgentInput): Promise<AgentOutpu
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.toposMode === "agentic" && provider && apiKey) {
+  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
     // --- Layer 2: LLM Agentic Analysis ---
     try {
-      const systemPrompt = `You are the Topos Kubernetes Specialist Agent. Analyze the uploaded Kubernetes config files.
-Return a valid JSON object matching the Topos AgentOutput schema:
+      const systemPrompt = `You are the Drawsys Kubernetes Specialist Agent. Analyze the uploaded Kubernetes config files.
+Return a valid JSON object matching the Drawsys AgentOutput schema:
 {
   "nodes": [
     { "id": "k8s-...", "label": "...", "sublabel": "...", "category": "compute|storage|network|database|ingress|queue|monitor|security", "sourceRef": "file:line" }

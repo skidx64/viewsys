@@ -5,7 +5,7 @@ import {
   AgentEdge,
   AgentWarning,
   AgentSuggestion,
-} from "@topos/shared";
+} from "@drawsys/shared";
 import { callLLMParser } from "../../llmClient";
 
 export async function runDocumentationParser(input: AgentInput): Promise<AgentOutput> {
@@ -19,9 +19,9 @@ export async function runDocumentationParser(input: AgentInput): Promise<AgentOu
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.toposMode === "agentic" && provider && apiKey) {
+  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
     try {
-      const systemPrompt = `You are the Topos Documentation & Project Config Specialist Parser. Analyze the uploaded spec, config, and documentation files.
+      const systemPrompt = `You are the Drawsys Documentation & Project Config Specialist Parser. Analyze the uploaded spec, config, and documentation files.
 
 Identify:
 1. OpenAPI/Swagger specs: Extract actual endpoint paths, methods, descriptions. Check for security scheme definitions.
@@ -31,7 +31,7 @@ Identify:
 5. Missing documentation: Flag missing README, missing API spec, missing CONTRIBUTING.md, missing LICENSE.
 6. API documentation quality: missing descriptions, missing examples, missing error responses.
 
-Return a valid JSON object matching the Topos schema. Prefix all node IDs with 'doc-'.
+Return a valid JSON object matching the Drawsys schema. Prefix all node IDs with 'doc-'.
 Create descriptive sublabels like "OpenAPI 3.0 | 24 endpoints | JWT + API Key auth".`;
 
       const filesPrompt = input.files.map(f => `=== FILE: ${f.filename} ===\n${f.content}\n`).join("\n");

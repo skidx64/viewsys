@@ -26,7 +26,7 @@ import {
   Cpu,
   FileText,
 } from "lucide-react";
-import { DiagramData } from "@topos/shared";
+import { DiagramData } from "@drawsys/shared";
 import { GIFEncoder, quantize, applyPalette } from "gifenc";
 
 // Category Icons Mapping
@@ -318,13 +318,13 @@ export default function App() {
   const [expandedWarningId, setExpandedWarningId] = useState<string | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
 
-  const [toposMode, setToposMode] = useState<"regular" | "agentic">("regular");
+  const [drawsysMode, setDrawsysMode] = useState<"regular" | "agentic">("regular");
   const [geminiKey, setGeminiKey] = useState(() => localStorage.getItem("geminiKey") || "");
   const [anthropicKey, setAnthropicKey] = useState(() => localStorage.getItem("anthropicKey") || "");
 
   useEffect(() => {
-    localStorage.setItem("toposMode", toposMode);
-  }, [toposMode]);
+    localStorage.setItem("drawsysMode", drawsysMode);
+  }, [drawsysMode]);
 
   useEffect(() => {
     localStorage.setItem("geminiKey", geminiKey);
@@ -336,7 +336,7 @@ export default function App() {
 
   const getHeaders = () => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    headers["x-topos-mode"] = toposMode;
+    headers["x-topos-mode"] = drawsysMode;
     if (geminiKey) headers["x-gemini-key"] = geminiKey;
     if (anthropicKey) headers["x-anthropic-key"] = anthropicKey;
     return headers;
@@ -982,7 +982,7 @@ export default function App() {
     });
   };
 
-  const exportGIF = async (nodesToExport = layoutNodes, filename = diagram?.title || "topos-architecture") => {
+  const exportGIF = async (nodesToExport = layoutNodes, filename = diagram?.title || "drawsys-architecture") => {
     const svgElement = canvasRef.current?.querySelector("svg");
     if (!svgElement || nodesToExport.length === 0) return;
 
@@ -1190,7 +1190,7 @@ export default function App() {
     if (!diagram) return;
     const nodesToExport = layoutNodes.filter(n => getNodeTier(n) === tierKey);
     if (nodesToExport.length === 0) return;
-    exportGIF(nodesToExport, `${diagram.title || "topos"}-${tierKey}`);
+    exportGIF(nodesToExport, `${diagram.title || "drawsys"}-${tierKey}`);
   };
 
 
@@ -1310,7 +1310,7 @@ export default function App() {
   }, []);
 
   const triggerWorkspaceScan = (overrideMode?: "regular" | "agentic") => {
-    const activeMode = overrideMode || toposMode;
+    const activeMode = overrideMode || drawsysMode;
     const urlParams = new URLSearchParams(window.location.search);
     const workspaceParam = urlParams.get("workspace");
     const workspaceQuery = workspaceParam ? `?workspace=${encodeURIComponent(workspaceParam)}` : "";
@@ -1359,7 +1359,7 @@ export default function App() {
     const urlParams = new URLSearchParams(window.location.search);
     const workspaceParam = urlParams.get("workspace");
     const workspaceQuery = workspaceParam ? `workspace=${encodeURIComponent(workspaceParam)}` : "";
-    const keysQuery = `mode=${toposMode}&geminiKey=${encodeURIComponent(geminiKey)}&anthropicKey=${encodeURIComponent(anthropicKey)}`;
+    const keysQuery = `mode=${drawsysMode}&geminiKey=${encodeURIComponent(geminiKey)}&anthropicKey=${encodeURIComponent(anthropicKey)}`;
     const watchQuery = "?" + [workspaceQuery, keysQuery].filter(Boolean).join("&");
 
     const eventSource = new EventSource(`/v1/watch${watchQuery}`);
@@ -1390,7 +1390,7 @@ export default function App() {
     return () => {
       eventSource.close();
     };
-  }, [toposMode, geminiKey, anthropicKey]);
+  }, [drawsysMode, geminiKey, anthropicKey]);
 
   // Handle uploaded files
   const handleFiles = async (fileList: FileList | null) => {
@@ -1722,7 +1722,7 @@ export default function App() {
       <header className="topbar">
         <div className="brand-section">
           <span className="brand-icon">⬡</span>
-          <span>TOPOS</span>
+          <span>DRAWSYS</span>
           <span
             style={{
               fontSize: "10px",
@@ -1762,7 +1762,7 @@ export default function App() {
             <span>Live Watch Sync Active</span>
           </div>
 
-          {toposMode === "agentic" && (
+          {drawsysMode === "agentic" && (
             <div
               style={{
                 display: "flex",
@@ -2021,23 +2021,23 @@ export default function App() {
             <div style={{ display: "flex", gap: "6px", width: "100%" }}>
               <button
                 onClick={() => {
-                  setToposMode("regular");
+                  setDrawsysMode("regular");
                   triggerWorkspaceScan("regular");
                 }}
-                className={`btn ${toposMode === "regular" ? "btn-primary" : ""}`}
+                className={`btn ${drawsysMode === "regular" ? "btn-primary" : ""}`}
                 style={{ flex: 1, padding: "6px", fontSize: "11px", fontWeight: 600 }}
               >
                 Regular
               </button>
               <button
-                onClick={() => setToposMode("agentic")}
-                className={`btn ${toposMode === "agentic" ? "btn-primary" : ""}`}
+                onClick={() => setDrawsysMode("agentic")}
+                className={`btn ${drawsysMode === "agentic" ? "btn-primary" : ""}`}
                 style={{
                   flex: 1,
                   padding: "6px",
                   fontSize: "11px",
                   fontWeight: 600,
-                  boxShadow: toposMode === "agentic" ? "0 0 10px rgba(123, 97, 255, 0.4)" : "none"
+                  boxShadow: drawsysMode === "agentic" ? "0 0 10px rgba(123, 97, 255, 0.4)" : "none"
                 }}
               >
                 <Sparkles size={11} style={{ marginRight: "3px", display: "inline-block", verticalAlign: "middle" }} />
@@ -2069,7 +2069,7 @@ export default function App() {
                   />
                   <button
                     onClick={() => {
-                      setToposMode("agentic");
+                      setDrawsysMode("agentic");
                       triggerWorkspaceScan("agentic");
                     }}
                     className="btn btn-primary"
@@ -2115,7 +2115,7 @@ export default function App() {
                   />
                   <button
                     onClick={() => {
-                      setToposMode("agentic");
+                      setDrawsysMode("agentic");
                       triggerWorkspaceScan("agentic");
                     }}
                     className="btn btn-primary"
@@ -2141,7 +2141,7 @@ export default function App() {
             </div>
 
             {/* Helper warning if in Agentic Mode but keys are missing */}
-            {toposMode === "agentic" && !geminiKey && !anthropicKey && (
+            {drawsysMode === "agentic" && !geminiKey && !anthropicKey && (
               <div style={{
                 fontSize: "10px",
                 color: "var(--warning)",
@@ -2283,7 +2283,7 @@ export default function App() {
           onMouseUp={handleCanvasMouseUp}
           onMouseLeave={handleCanvasMouseUp}
         >
-          {isAnalyzing && toposMode === "agentic" && (
+          {isAnalyzing && drawsysMode === "agentic" && (
             <div
               style={{
                 position: "absolute",
@@ -2881,7 +2881,7 @@ export default function App() {
                 The connection to the local Topos service was lost. You can close this tab, or it will automatically reconnect once you restart the service:
               </p>
               <code style={{ background: "var(--bg-primary)", border: "1px solid var(--border-default)", padding: "6px 12px", borderRadius: "4px", fontSize: "12px", color: "var(--accent)", marginTop: "12px", fontFamily: "var(--font-mono)" }}>
-                topos serve
+                drawsys serve
               </code>
             </div>
           )}

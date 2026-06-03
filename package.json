@@ -1,5 +1,5 @@
 {
-  "name": "topos-monorepo",
+  "name": "drawsys-monorepo",
   "version": "1.0.0",
   "description": "The shape of your system.",
   "private": true,
@@ -9,12 +9,12 @@
     "packages/*"
   ],
   "scripts": {
-    "dev:api": "pnpm --filter @topos/api dev",
-    "dev:web": "pnpm --filter @topos/web dev",
-    "build:shared": "pnpm --filter @topos/shared build",
-    "build:api": "pnpm --filter @topos/api build",
-    "build:web": "pnpm --filter @topos/web build",
-    "build:cli": "pnpm --filter @topos/cli build",
+    "dev:api": "pnpm --filter @drawsys/api dev",
+    "dev:web": "pnpm --filter @drawsys/web dev",
+    "build:shared": "pnpm --filter @drawsys/shared build",
+    "build:api": "pnpm --filter @drawsys/api build",
+    "build:web": "pnpm --filter @drawsys/web build",
+    "build:cli": "pnpm --filter @drawsys/cli build",
     "build": "pnpm -r build"
   },
   "devDependencies": {

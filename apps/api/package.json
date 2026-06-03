@@ -1,7 +1,7 @@
 {
-  "name": "@topos/api",
+  "name": "@drawsys/api",
   "version": "1.0.0",
-  "description": "Backend API server for Topos",
+  "description": "Backend API server for Drawsys",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
@@ -9,7 +9,7 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@topos/shared": "workspace:*",
+    "@drawsys/shared": "workspace:*",
     "cors": "^2.8.5",
     "express": "^4.19.2",
     "js-yaml": "^4.1.1"

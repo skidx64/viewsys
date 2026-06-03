@@ -7,7 +7,7 @@ import {
   AgentSuggestion,
   Severity,
   NodeCategory
-} from "@topos/shared";
+} from "@drawsys/shared";
 import { parseHCL, TerraformIR, TerraformResource } from "../../parser/hcl";
 import { checkRules } from "../../rules/terraformRules";
 import { callLLMParser } from "../../llmClient";
@@ -120,11 +120,11 @@ export async function runTerraformParser(input: AgentInput): Promise<AgentOutput
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.toposMode === "agentic" && provider && apiKey) {
+  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
     // --- Layer 2: LLM Agentic analysis ---
     try {
-      const systemPrompt = `You are the Topos Terraform Specialist Agent. Analyze the uploaded Terraform config files.
-Return a valid JSON object matching the Topos AgentOutput schema:
+      const systemPrompt = `You are the Drawsys Terraform Specialist Agent. Analyze the uploaded Terraform config files.
+Return a valid JSON object matching the Drawsys AgentOutput schema:
 {
   "nodes": [
     { "id": "tf-...", "label": "Amazon ...", "sublabel": "...", "category": "compute|storage|network|database|ingress|queue|monitor|security", "sourceRef": "file:line" }

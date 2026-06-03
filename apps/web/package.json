@@ -1,7 +1,7 @@
 {
-  "name": "@topos/web",
+  "name": "@drawsys/web",
   "version": "1.0.0",
-  "description": "Frontend web app for Topos",
+  "description": "Frontend web app for Drawsys",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@topos/shared": "workspace:*",
+    "@drawsys/shared": "workspace:*",
     "gifenc": "^1.0.3",
     "lucide-react": "^0.379.0",
     "react": "^18.3.1",

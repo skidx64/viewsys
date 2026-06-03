@@ -5,7 +5,7 @@ import {
   AgentEdge,
   AgentWarning,
   AgentSuggestion,
-} from "@topos/shared";
+} from "@drawsys/shared";
 import { callLLMParser } from "../../llmClient";
 
 export async function runTestingParser(input: AgentInput): Promise<AgentOutput> {
@@ -19,9 +19,9 @@ export async function runTestingParser(input: AgentInput): Promise<AgentOutput> 
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.toposMode === "agentic" && provider && apiKey) {
+  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
     try {
-      const systemPrompt = `You are the Topos Testing Specialist Parser. Analyze the uploaded test files deeply.
+      const systemPrompt = `You are the Drawsys Testing Specialist Parser. Analyze the uploaded test files deeply.
 
 Identify:
 1. Test framework: Jest, Mocha, Vitest, pytest, JUnit 5, RSpec, PHPUnit, Go testing, Cypress, Playwright.
@@ -32,7 +32,7 @@ Identify:
 6. Test patterns: Arrange-Act-Assert, Given-When-Then (BDD), Table-driven tests.
 7. Test fixtures and setup/teardown patterns.
 
-Return a valid JSON object matching the Topos schema. Prefix all node IDs with 'test-'.
+Return a valid JSON object matching the Drawsys schema. Prefix all node IDs with 'test-'.
 Create descriptive sublabels like "Jest | 12 suites, 47 tests | 3 snapshot tests".`;
 
       const filesPrompt = input.files.map(f => `=== FILE: ${f.filename} ===\n${f.content}\n`).join("\n");
