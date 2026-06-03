@@ -14,7 +14,7 @@ const defaultOutDir = path.join(os.tmpdir(), "viewsys-output");
 program
   .name("viewsys")
   .description("Viewsys CLI — The shape of your system.")
-  .version("1.0.0");
+  .version("1.0.1");
 
 // Helper to recursively list files
 function walkDirectory(dir: string, fileList: string[] = []): string[] {
@@ -80,7 +80,7 @@ program
   .option("--min-severity <severity>", "Minimum severity to report", "low")
   .option("--mode <mode>", "Analysis mode (regular, agentic)", "regular")
   .action(async (targetPath, options) => {
-    console.log(`Viewsys CLI v1.0.0 — Analyzing target: ${targetPath}`);
+    console.log(`Viewsys CLI v1.0.1 — Analyzing target: ${targetPath}`);
 
     const absolutePath = path.resolve(targetPath);
     let filesPayload: { filename: string; content: string; format: string }[] = [];
@@ -503,7 +503,7 @@ program
     } catch (e) {}
 
     console.log("\n========================================================");
-    console.log(" Viewsys Developer Agent Interactive Shell (v1.0.0)");
+    console.log(" Viewsys Developer Agent Interactive Shell (v1.0.1)");
     console.log("========================================================");
     console.log("Type your questions about the system architecture or security issues.");
     console.log("Special commands:");
