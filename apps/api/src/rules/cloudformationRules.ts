@@ -1,4 +1,4 @@
-import { AgentWarning, Severity } from "@drawsys/shared";
+import { AgentWarning, Severity } from "@viewsys/shared";
 
 export interface CloudFormationResource {
   logicalId: string;

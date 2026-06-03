@@ -6,7 +6,7 @@ import {
   AgentWarning,
   AgentSuggestion,
   NodeCategory
-} from "@drawsys/shared";
+} from "@viewsys/shared";
 import { callLLMParser } from "../../llmClient";
 
 function getCategory(resType: string): NodeCategory {
@@ -29,10 +29,10 @@ export async function runHelmParser(input: AgentInput): Promise<AgentOutput> {
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
+  if (input.options.viewsysMode === "agentic" && provider && apiKey) {
     try {
-      const systemPrompt = `You are the Drawsys Helm Specialist Agent. Analyze the uploaded Helm Chart files (values.yaml, templates, etc.).
-Return a valid JSON object matching the Drawsys AgentOutput schema:
+      const systemPrompt = `You are the Viewsys Helm Specialist Agent. Analyze the uploaded Helm Chart files (values.yaml, templates, etc.).
+Return a valid JSON object matching the Viewsys AgentOutput schema:
 {
   "nodes": [
     { "id": "helm-...", "label": "...", "sublabel": "...", "category": "compute|storage|network|database|ingress|queue|monitor|security", "sourceRef": "file:line" }

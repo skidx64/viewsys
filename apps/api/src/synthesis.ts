@@ -8,7 +8,7 @@ import {
   OptimizationSuggestion,
   AgentSummary,
   NodeCategory
-} from "@drawsys/shared";
+} from "@viewsys/shared";
 import { applyCustomRules } from "./rules/customRules";
 
 /**

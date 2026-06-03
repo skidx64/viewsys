@@ -17,13 +17,13 @@ import { runGlueParser } from "./parsers/data/glueParser";
 import { runFlinkParser } from "./parsers/data/flinkParser";
 import { getCacheKey, getCachedOutput, setCachedOutput } from "./cache";
 import { synthesize } from "./synthesis";
-import { AgentOutput } from "@drawsys/shared";
+import { AgentOutput } from "@viewsys/shared";
 
 let sseClients: Response[] = [];
 let watchDebounceTimer: NodeJS.Timeout | null = null;
 
 export function registerSseClient(res: Response, options: any = {}) {
-  (res as any).drawsysOptions = options;
+  (res as any).viewsysOptions = options;
   sseClients.push(res);
   console.log(`SSE Watcher: Client connected. Total: ${sseClients.length}`);
 }
@@ -52,7 +52,7 @@ async function performDirAnalysisAndBroadcast(dirPath: string) {
     
     // Read options from first active SSE client to inherit key and mode configurations
     const activeClient = sseClients[0] as any;
-    const clientOptions = activeClient?.drawsysOptions || {};
+    const clientOptions = activeClient?.viewsysOptions || {};
 
     const agentPromises = plan.routes.map(async (route) => {
       const agentInput = {
@@ -63,14 +63,14 @@ async function performDirAnalysisAndBroadcast(dirPath: string) {
           maxNodes: 20,
           minSeverity: "low" as any,
           includeOptimizations: true,
-          drawsysMode: clientOptions.drawsysMode || "regular",
+          viewsysMode: clientOptions.viewsysMode || "regular",
           geminiKey: clientOptions.geminiKey,
           anthropicKey: clientOptions.anthropicKey,
         },
         sessionId: "watch-session",
       };
 
-      const cacheKey = getCacheKey(route.agentId, route.files, clientOptions.drawsysMode || "regular");
+      const cacheKey = getCacheKey(route.agentId, route.files, clientOptions.viewsysMode || "regular");
       const cached = getCachedOutput(cacheKey);
       if (cached) {
         return cached;
@@ -98,7 +98,7 @@ async function performDirAnalysisAndBroadcast(dirPath: string) {
 
     const agentOutputs: AgentOutput[] = await Promise.all(agentPromises);
     const overallDurationMs = Date.now() - startTime;
-    const rulesFile = files.find(f => f.filename === "drawsys-rules.yaml" || f.filename === "drawsys-rules.yml");
+    const rulesFile = files.find(f => f.filename === "viewsys-rules.yaml" || f.filename === "viewsys-rules.yml");
     const customRulesYaml = rulesFile?.content;
     const diagramData = synthesize(agentOutputs, filenames, overallDurationMs, customRulesYaml);
 

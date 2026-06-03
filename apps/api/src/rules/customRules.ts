@@ -1,5 +1,5 @@
 import yaml from "js-yaml";
-import { DiagramNode, SecurityWarning, Severity } from "@drawsys/shared";
+import { DiagramNode, SecurityWarning, Severity } from "@viewsys/shared";
 
 interface CustomRule {
   ruleId: string;
@@ -18,7 +18,7 @@ interface CustomRulesConfig {
 }
 
 /**
- * Parses drawsys-rules.yaml and applies custom checks to the synthesized diagram nodes.
+ * Parses viewsys-rules.yaml and applies custom checks to the synthesized diagram nodes.
  */
 export function applyCustomRules(
   yamlContent: string,

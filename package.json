@@ -1,5 +1,5 @@
 {
-  "name": "drawsys-monorepo",
+  "name": "viewsys-monorepo",
   "version": "1.0.0",
   "description": "The shape of your system.",
   "private": true,
@@ -9,12 +9,12 @@
     "packages/*"
   ],
   "scripts": {
-    "dev:api": "pnpm --filter @drawsys/api dev",
-    "dev:web": "pnpm --filter @drawsys/web dev",
-    "build:shared": "pnpm --filter @drawsys/shared build",
-    "build:api": "pnpm --filter @drawsys/api build",
-    "build:web": "pnpm --filter @drawsys/web build",
-    "build:cli": "pnpm --filter @drawsys/cli build",
+    "dev:api": "pnpm --filter @viewsys/api dev",
+    "dev:web": "pnpm --filter @viewsys/web dev",
+    "build:shared": "pnpm --filter @viewsys/shared build",
+    "build:api": "pnpm --filter @viewsys/api build",
+    "build:web": "pnpm --filter @viewsys/web build",
+    "build:cli": "pnpm --filter @viewsys/cli build",
     "build": "pnpm -r build"
   },
   "devDependencies": {

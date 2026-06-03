@@ -2,7 +2,7 @@ import express, { Request, Response } from "express";
 import cors from "cors";
 import path from "path";
 import fs from "fs";
-import { DiagramData, AgentSummary, AgentOutput } from "@drawsys/shared";
+import { DiagramData, AgentSummary, AgentOutput } from "@viewsys/shared";
 import { orchestrate } from "./orchestrator";
 import { runTerraformParser } from "./parsers/infrastructure/terraformParser";
 import { runKubernetesParser } from "./parsers/infrastructure/kubernetesParser";
@@ -62,7 +62,7 @@ async function performAnalysis(files: any[], options: any = {}) {
       maxNodes: options.maxNodes ?? 14,
       minSeverity: options.minSeverity ?? "low",
       includeOptimizations: options.includeOptimizations ?? true,
-      drawsysMode: options.drawsysMode ?? "regular",
+      viewsysMode: options.viewsysMode ?? "regular",
       geminiKey: options.geminiKey,
       anthropicKey: options.anthropicKey,
     };
@@ -74,7 +74,7 @@ async function performAnalysis(files: any[], options: any = {}) {
       sessionId: "session-" + Math.random().toString(36).substring(7),
     };
 
-    const cacheKey = getCacheKey(route.agentId, route.files, options.drawsysMode);
+    const cacheKey = getCacheKey(route.agentId, route.files, options.viewsysMode);
     const cached = getCachedOutput(cacheKey);
     if (cached) {
       console.log(`Cache HIT: Reusing cached analysis for ${route.agentId}`);
@@ -133,15 +133,15 @@ async function performAnalysis(files: any[], options: any = {}) {
 
   const agentOutputs: AgentOutput[] = await Promise.all(agentPromises);
   const overallDurationMs = Date.now() - startTime;
-  const rulesFile = files.find((f: any) => f.filename === "drawsys-rules.yaml" || f.filename === "drawsys-rules.yml");
+  const rulesFile = files.find((f: any) => f.filename === "viewsys-rules.yaml" || f.filename === "viewsys-rules.yml");
   const customRulesYaml = rulesFile?.content;
   const sourceFiles = files.map((f: any) => f.filename);
   
   const diagramData = synthesize(agentOutputs, sourceFiles, overallDurationMs, customRulesYaml);
-  diagramData.metadata.analysisMode = options.drawsysMode ?? "regular";
+  diagramData.metadata.analysisMode = options.viewsysMode ?? "regular";
   const agenticWarnings: string[] = [];
   agentOutputs.forEach((output) => {
-    if (options.drawsysMode === "agentic" && output.metadata.confidence < 0.9) {
+    if (options.viewsysMode === "agentic" && output.metadata.confidence < 0.9) {
       const details = output.metadata.parseErrors && output.metadata.parseErrors.length > 0
         ? `: ${output.metadata.parseErrors.join("; ")}`
         : " (missing keys or API failure)";
@@ -401,13 +401,13 @@ app.post("/v1/analyze", async (req: Request, res: Response) => {
   }
 
   try {
-    const drawsysMode = (req.headers["x-drawsys-mode"] || options.drawsysMode || "regular") as "regular" | "agentic";
+    const viewsysMode = (req.headers["x-viewsys-mode"] || options.viewsysMode || "regular") as "regular" | "agentic";
     const geminiKey = (req.headers["x-gemini-key"] || options.geminiKey || process.env.GEMINI_API_KEY) as string | undefined;
     const anthropicKey = (req.headers["x-anthropic-key"] || options.anthropicKey || process.env.ANTHROPIC_API_KEY) as string | undefined;
 
     const diagramData = await performAnalysis(files, {
       ...options,
-      drawsysMode,
+      viewsysMode,
       geminiKey,
       anthropicKey,
     });
@@ -520,7 +520,7 @@ function getGitModifiedFiles(workspaceDir: string): string[] {
 // --- Get Workspace Analysis ---
 app.get("/v1/workspace", async (req: Request, res: Response) => {
   const queryWorkspace = req.query.workspace as string;
-  const workspaceDir = queryWorkspace || process.env.DRAWSYS_WORKSPACE_PATH || process.cwd();
+  const workspaceDir = queryWorkspace || process.env.VIEWSYS_WORKSPACE_PATH || process.cwd();
   console.log(`GET /v1/workspace: Scanning codebase at ${workspaceDir}`);
 
   try {
@@ -555,7 +555,7 @@ app.get("/v1/workspace", async (req: Request, res: Response) => {
       });
     }
 
-    const drawsysMode = (req.headers["x-drawsys-mode"] || "regular") as "regular" | "agentic";
+    const viewsysMode = (req.headers["x-viewsys-mode"] || "regular") as "regular" | "agentic";
     const geminiKey = (req.headers["x-gemini-key"] || process.env.GEMINI_API_KEY) as string | undefined;
     const anthropicKey = (req.headers["x-anthropic-key"] || process.env.ANTHROPIC_API_KEY) as string | undefined;
 
@@ -563,7 +563,7 @@ app.get("/v1/workspace", async (req: Request, res: Response) => {
       maxNodes: 50,
       minSeverity: "low",
       includeOptimizations: true,
-      drawsysMode,
+      viewsysMode,
       geminiKey,
       anthropicKey,
     });
@@ -598,7 +598,7 @@ app.post("/v1/chat", async (req: Request, res: Response) => {
     // --- Online mode: Call Gemini ---
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
-      const systemPrompt = `You are the Drawsys Developer Agent. You have access to the architecture analysis of the user's workspace.
+      const systemPrompt = `You are the Viewsys Developer Agent. You have access to the architecture analysis of the user's workspace.
 The user is asking questions about the diagram data, security findings, or system configurations.
 Respond concisely in clean markdown format.
 
@@ -653,7 +653,7 @@ Here is the current diagram data context:
         const sourceRef = w.sourceRef || "unknown";
         reply += `- **[${severity}] ${ruleId}:** ${title} (at \`${sourceRef}\`)\n`;
       });
-      reply += "\nUse `drawsys fix warnings` to apply automatic patches for fixable rules.";
+      reply += "\nUse `viewsys fix warnings` to apply automatic patches for fixable rules.";
     }
   } else if (query.includes("resource") || query.includes("node") || query.includes("component") || query.includes("list")) {
     const nodes = diagramData?.nodes || [];
@@ -714,11 +714,11 @@ app.get("/v1/watch", (req: Request, res: Response) => {
   res.setHeader("Connection", "keep-alive");
   res.flushHeaders();
 
-  const drawsysMode = (req.query.mode || "regular") as "regular" | "agentic";
+  const viewsysMode = (req.query.mode || "regular") as "regular" | "agentic";
   const geminiKey = req.query.geminiKey as string | undefined;
   const anthropicKey = req.query.anthropicKey as string | undefined;
 
-  registerSseClient(res, { drawsysMode, geminiKey, anthropicKey });
+  registerSseClient(res, { viewsysMode, geminiKey, anthropicKey });
 
   const queryWorkspace = req.query.workspace as string;
   if (queryWorkspace && fs.existsSync(queryWorkspace)) {
@@ -750,7 +750,7 @@ if (fs.existsSync(webDistPath)) {
 }
 
 app.listen(PORT, () => {
-  console.log(`Drawsys API server listening on http://localhost:${PORT}`);
+  console.log(`Viewsys API server listening on http://localhost:${PORT}`);
 
   // Setup the file system watcher
   let watchDir = process.env.TOPOS_WORKSPACE_PATH;

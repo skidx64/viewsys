@@ -5,13 +5,13 @@ import fs from "fs";
 import path from "path";
 import { spawn, exec } from "child_process";
 import readline from "readline";
-import { DiagramData, Severity } from "@drawsys/shared";
+import { DiagramData, Severity } from "@viewsys/shared";
 
 const program = new Command();
 
 program
-  .name("drawsys")
-  .description("Drawsys CLI — The shape of your system.")
+  .name("viewsys")
+  .description("Viewsys CLI — The shape of your system.")
   .version("1.0.0");
 
 // Helper to recursively list files
@@ -53,7 +53,7 @@ const SEVERITY_WEIGHTS: Record<Severity, number> = {
 function getRequestHeaders(mode?: string): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (mode) {
-    headers["x-drawsys-mode"] = mode;
+    headers["x-viewsys-mode"] = mode;
   }
   if (process.env.GEMINI_API_KEY) {
     headers["x-gemini-key"] = process.env.GEMINI_API_KEY;
@@ -73,12 +73,12 @@ program
   .argument("<path>", "Path to directory or file to analyze")
   .option("-f, --format <format>", "Explicit format to parse (terraform, kubernetes, docker-compose, cloudformation, auto)", "auto")
   .option("-o, --output <output>", "Output format (json, markdown)", "json")
-  .option("--out-dir <dir>", "Output directory path", "./drawsys-output")
+  .option("--out-dir <dir>", "Output directory path", "./viewsys-output")
   .option("--fail-on <severity>", "Exit code 1 on findings of this severity or higher (critical, high, medium, low)")
   .option("--min-severity <severity>", "Minimum severity to report", "low")
   .option("--mode <mode>", "Analysis mode (regular, agentic)", "regular")
   .action(async (targetPath, options) => {
-    console.log(`Drawsys CLI v1.0.0 — Analyzing target: ${targetPath}`);
+    console.log(`Viewsys CLI v1.0.0 — Analyzing target: ${targetPath}`);
 
     const absolutePath = path.resolve(targetPath);
     let filesPayload: { filename: string; content: string; format: string }[] = [];
@@ -114,7 +114,7 @@ program
     console.log(`Scanning ${filesPayload.length} configuration file(s)...`);
 
     // Call local API (default to localhost:3001)
-    const apiUrl = process.env.DRAWSYS_API_URL || "http://localhost:3001/v1/analyze";
+    const apiUrl = process.env.VIEWSYS_API_URL || "http://localhost:3001/v1/analyze";
     try {
       const response = await fetch(apiUrl, {
         method: "POST",
@@ -131,7 +131,7 @@ program
       if (!response.ok) {
         const errorText = await response.text();
         console.error(`Error: Analysis server returned status ${response.status}. Details:\n${errorText}`);
-        console.error("\nPlease make sure that the Drawsys API server is running (use 'drawsys serve' command).");
+        console.error("\nPlease make sure that the Viewsys API server is running (use 'viewsys serve' command).");
         process.exit(1);
       }
 
@@ -155,7 +155,7 @@ program
         fs.writeFileSync(path.join(outDir, "diagram.json"), jsonContent);
         console.log(`\n[Success] Output written to ${path.join(outDir, "diagram.json")}`);
       } else if (options.output === "markdown") {
-        let md = `# Drawsys Security Report\n\n`;
+        let md = `# Viewsys Security Report\n\n`;
         md += `**Scanned Files:** ${diagramData.metadata.sourceFiles.join(", ")}\n`;
         md += `**Total Nodes Found:** ${diagramData.nodes.length}\n`;
         md += `**Analysis Duration:** ${diagramData.metadata.durationMs}ms\n\n`;
@@ -204,7 +204,7 @@ program
       }
     } catch (err: any) {
       console.error(`Error connecting to analysis service: ${err.message}`);
-      console.error("Please make sure that the Drawsys API server is running (use 'drawsys serve' command).");
+      console.error("Please make sure that the Viewsys API server is running (use 'viewsys serve' command).");
       process.exit(1);
     }
   });
@@ -235,7 +235,7 @@ async function ensureServerRunning(targetPath?: string): Promise<string> {
     if (res.ok) return `http://localhost:${port}`;
   } catch (e) {}
 
-  console.log("Drawsys API server not detected. Launching local API server...");
+  console.log("Viewsys API server not detected. Launching local API server...");
   const apiPath = path.resolve(__dirname, "../../../apps/api/dist/index.js");
 
   if (!fs.existsSync(apiPath)) {
@@ -247,7 +247,7 @@ async function ensureServerRunning(targetPath?: string): Promise<string> {
     env: { 
       ...process.env, 
       PORT: port,
-      DRAWSYS_WORKSPACE_PATH: targetPath ? path.resolve(targetPath) : process.cwd()
+      VIEWSYS_WORKSPACE_PATH: targetPath ? path.resolve(targetPath) : process.cwd()
     },
     detached: true,
     stdio: "ignore",
@@ -344,7 +344,7 @@ program
   .option("-p, --port <port>", "Port to run the API server on", "3001")
   .action((targetPath, options) => {
     const port = options.port;
-    console.log(`Drawsys Server initializing on port ${port}...`);
+    console.log(`Viewsys Server initializing on port ${port}...`);
 
     const apiPath = path.resolve(__dirname, "../../../apps/api/dist/index.js");
 
@@ -357,7 +357,7 @@ program
       env: { 
         ...process.env, 
         PORT: port,
-        DRAWSYS_WORKSPACE_PATH: path.resolve(targetPath)
+        VIEWSYS_WORKSPACE_PATH: path.resolve(targetPath)
       },
       stdio: "inherit",
     });
@@ -386,10 +386,10 @@ program
   .argument("[path]", "Path to directory or file to generate from", ".")
   .option("-p, --port <port>", "Port to run the API server on", "3001")
   .option("-o, --output <output>", "Output format (json, markdown)", "json")
-  .option("--out-dir <dir>", "Output directory path", "./drawsys-output")
+  .option("--out-dir <dir>", "Output directory path", "./viewsys-output")
   .option("--mode <mode>", "Analysis mode (regular, agentic)", "regular")
   .action(async (targetPath, options) => {
-    console.log(`Drawsys CLI — Generating topology from: ${targetPath}`);
+    console.log(`Viewsys CLI — Generating topology from: ${targetPath}`);
 
     const absolutePath = path.resolve(targetPath);
     if (!fs.existsSync(absolutePath)) {
@@ -472,7 +472,7 @@ program
 // --- Command: chat ---
 program
   .command("chat")
-  .description("Start an interactive chat session with the Drawsys developer agent")
+  .description("Start an interactive chat session with the Viewsys developer agent")
   .argument("[path]", "Path to directory to chat about", ".")
   .action(async (targetPath) => {
     const absolutePath = path.resolve(targetPath);
@@ -501,7 +501,7 @@ program
     } catch (e) {}
 
     console.log("\n========================================================");
-    console.log(" Drawsys Developer Agent Interactive Shell (v1.0.0)");
+    console.log(" Viewsys Developer Agent Interactive Shell (v1.0.0)");
     console.log("========================================================");
     console.log("Type your questions about the system architecture or security issues.");
     console.log("Special commands:");
@@ -515,7 +515,7 @@ program
     const rl = readline.createInterface({
       input: process.stdin,
       output: process.stdout,
-      prompt: "drawsys> ",
+      prompt: "viewsys> ",
     });
 
     rl.prompt();
@@ -633,7 +633,7 @@ program
   .command("diff")
   .description("Perform Git Diff Impact Analysis on local changes")
   .argument("[path]", "Path to directory to analyze diff from", ".")
-  .option("--out-dir <dir>", "Output directory path", "./drawsys-output")
+  .option("--out-dir <dir>", "Output directory path", "./viewsys-output")
   .action(async (targetPath, options) => {
     const absolutePath = path.resolve(targetPath);
     if (!fs.existsSync(absolutePath)) {
@@ -730,7 +730,7 @@ program
     const transitivelyAffected = diagramData.nodes.filter((n: any) => transitivelyAffectedIds.has(n.id));
 
     console.log(`\n======================================================`);
-    console.log(` Drawsys Git Diff Impact Analysis Report`);
+    console.log(` Viewsys Git Diff Impact Analysis Report`);
     console.log(`======================================================`);
     
     console.log(`\nDirectly Affected Resources (${directlyAffected.length}):`);
@@ -776,7 +776,7 @@ program
   .description("Watch local configuration files and update diagram state automatically")
   .argument("<path>", "Path to directory or file to watch")
   .action((targetPath) => {
-    console.log(`Drawsys Watcher active on: ${targetPath}`);
+    console.log(`Viewsys Watcher active on: ${targetPath}`);
     console.log("Listening for save changes... (Not implemented in Phase 1)");
   });
 

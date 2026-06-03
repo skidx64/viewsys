@@ -63,7 +63,7 @@ export interface AgentInput {
     maxNodes: number;
     minSeverity: Severity;
     includeOptimizations: boolean;
-    drawsysMode?: "regular" | "agentic";
+    viewsysMode?: "regular" | "agentic";
     geminiKey?: string;
     anthropicKey?: string;
   };

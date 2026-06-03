@@ -6,7 +6,7 @@ import {
   AgentWarning,
   AgentSuggestion,
   NodeCategory
-} from "@drawsys/shared";
+} from "@viewsys/shared";
 import { callLLMParser } from "../../llmClient";
 
 export async function runGlueParser(input: AgentInput): Promise<AgentOutput> {
@@ -20,10 +20,10 @@ export async function runGlueParser(input: AgentInput): Promise<AgentOutput> {
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
+  if (input.options.viewsysMode === "agentic" && provider && apiKey) {
     try {
-      const systemPrompt = `You are the Drawsys AWS Glue Specialist Agent. Analyze the uploaded AWS Glue script or configuration files.
-Return a valid JSON object matching the Drawsys AgentOutput schema:
+      const systemPrompt = `You are the Viewsys AWS Glue Specialist Agent. Analyze the uploaded AWS Glue script or configuration files.
+Return a valid JSON object matching the Viewsys AgentOutput schema:
 {
   "nodes": [
     { "id": "glue-...", "label": "...", "sublabel": "...", "category": "compute|storage|network|database|ingress|queue|monitor|security", "sourceRef": "file:line" }

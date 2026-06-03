@@ -5,7 +5,7 @@ import {
   AgentEdge,
   AgentWarning,
   AgentSuggestion,
-} from "@drawsys/shared";
+} from "@viewsys/shared";
 import { callLLMParser } from "../../llmClient";
 
 export async function runFrontendParser(input: AgentInput): Promise<AgentOutput> {
@@ -19,9 +19,9 @@ export async function runFrontendParser(input: AgentInput): Promise<AgentOutput>
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
+  if (input.options.viewsysMode === "agentic" && provider && apiKey) {
     try {
-      const systemPrompt = `You are the Drawsys Frontend Architecture Intelligence Parser. Your job is deep, expert-level analysis of frontend codebases.
+      const systemPrompt = `You are the Viewsys Frontend Architecture Intelligence Parser. Your job is deep, expert-level analysis of frontend codebases.
 
 PHASE 1 — Framework & Build Detection:
 - Identify the EXACT framework: React 18+ (with hooks), Next.js 14+ (App Router vs Pages Router), Vue 3 (Composition API vs Options API), Angular 17+, Svelte 5, Solid.js, Remix, Astro, Qwik.
@@ -51,7 +51,7 @@ PHASE 4 — Security Audit:
 - Content Security Policy: meta tags or helmet configuration.
 - Dependency vulnerabilities: outdated React versions, known CVE packages.
 
-Return a valid JSON object matching the Drawsys AgentOutput schema:
+Return a valid JSON object matching the Viewsys AgentOutput schema:
 {
   "nodes": [
     { 

@@ -14,7 +14,7 @@ importers:
 
   apps/api:
     dependencies:
-      '@drawsys/shared':
+      '@viewsys/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       cors:
@@ -48,7 +48,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@drawsys/shared':
+      '@viewsys/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       gifenc:
@@ -82,7 +82,7 @@ importers:
 
   packages/cli:
     dependencies:
-      '@drawsys/shared':
+      '@viewsys/shared':
         specifier: workspace:*
         version: link:../shared
       commander:

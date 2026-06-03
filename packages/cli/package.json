@@ -1,17 +1,17 @@
 {
-  "name": "@drawsys/cli",
+  "name": "@viewsys/cli",
   "version": "1.0.0",
-  "description": "Command-line interface for Drawsys",
+  "description": "Command-line interface for Viewsys",
   "main": "dist/index.js",
   "bin": {
-    "drawsys": "dist/index.js"
+    "viewsys": "dist/index.js"
   },
   "scripts": {
     "build": "tsc",
     "clean": "rimraf dist"
   },
   "dependencies": {
-    "@drawsys/shared": "workspace:*",
+    "@viewsys/shared": "workspace:*",
     "commander": "^12.1.0"
   },
   "devDependencies": {

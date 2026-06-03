@@ -1,7 +1,7 @@
 {
-  "name": "@drawsys/web",
+  "name": "@viewsys/web",
   "version": "1.0.0",
-  "description": "Frontend web app for Drawsys",
+  "description": "Frontend web app for Viewsys",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@drawsys/shared": "workspace:*",
+    "@viewsys/shared": "workspace:*",
     "gifenc": "^1.0.3",
     "lucide-react": "^0.379.0",
     "react": "^18.3.1",

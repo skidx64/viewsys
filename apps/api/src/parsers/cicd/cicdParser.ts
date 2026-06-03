@@ -5,7 +5,7 @@ import {
   AgentEdge,
   AgentWarning,
   AgentSuggestion,
-} from "@drawsys/shared";
+} from "@viewsys/shared";
 import { callLLMParser } from "../../llmClient";
 
 export async function runCICDParser(input: AgentInput): Promise<AgentOutput> {
@@ -19,9 +19,9 @@ export async function runCICDParser(input: AgentInput): Promise<AgentOutput> {
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
+  if (input.options.viewsysMode === "agentic" && provider && apiKey) {
     try {
-      const systemPrompt = `You are the Drawsys CI/CD Specialist Parser. Analyze the uploaded workflow/pipeline files.
+      const systemPrompt = `You are the Viewsys CI/CD Specialist Parser. Analyze the uploaded workflow/pipeline files.
 
 Identify:
 1. Workflow triggers (push, PR, schedule, manual dispatch), deploy jobs, build jobs, test jobs, lint jobs.
@@ -32,7 +32,7 @@ Identify:
 6. Artifact uploads/downloads between jobs.
 7. Environment protection rules, approval gates, and deployment targets.
 
-Return a valid JSON object matching the Drawsys AgentOutput schema. Prefix all node IDs with 'cicd-'.
+Return a valid JSON object matching the Viewsys AgentOutput schema. Prefix all node IDs with 'cicd-'.
 Create a node for each detected job/stage with descriptive sublabels showing the step actions.`;
 
       const filesPrompt = input.files.map(f => `=== FILE: ${f.filename} ===\n${f.content}\n`).join("\n");

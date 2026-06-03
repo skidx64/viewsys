@@ -6,7 +6,7 @@ import {
   AgentWarning,
   AgentSuggestion,
   NodeCategory
-} from "@drawsys/shared";
+} from "@viewsys/shared";
 import { callLLMParser } from "../../llmClient";
 
 function getCategory(word: string): NodeCategory {
@@ -28,10 +28,10 @@ export async function runSparkParser(input: AgentInput): Promise<AgentOutput> {
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
+  if (input.options.viewsysMode === "agentic" && provider && apiKey) {
     try {
-      const systemPrompt = `You are the Drawsys Apache Spark Specialist Agent. Analyze the uploaded Spark configuration or job files (pyspark scripts, scala files, spark-defaults.conf, etc.).
-Return a valid JSON object matching the Drawsys AgentOutput schema:
+      const systemPrompt = `You are the Viewsys Apache Spark Specialist Agent. Analyze the uploaded Spark configuration or job files (pyspark scripts, scala files, spark-defaults.conf, etc.).
+Return a valid JSON object matching the Viewsys AgentOutput schema:
 {
   "nodes": [
     { "id": "spark-...", "label": "...", "sublabel": "...", "category": "compute|storage|network|database|ingress|queue|monitor|security|source|sink|transform", "sourceRef": "file:line" }

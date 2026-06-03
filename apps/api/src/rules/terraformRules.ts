@@ -1,5 +1,5 @@
 import { TerraformIR, TerraformResource } from "../parser/hcl";
-import { AgentWarning, Severity } from "@drawsys/shared";
+import { AgentWarning, Severity } from "@viewsys/shared";
 import fs from "fs";
 import path from "path";
 

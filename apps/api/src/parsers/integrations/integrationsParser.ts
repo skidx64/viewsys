@@ -5,7 +5,7 @@ import {
   AgentEdge,
   AgentWarning,
   AgentSuggestion,
-} from "@drawsys/shared";
+} from "@viewsys/shared";
 import { callLLMParser } from "../../llmClient";
 
 export async function runIntegrationsParser(input: AgentInput): Promise<AgentOutput> {
@@ -19,9 +19,9 @@ export async function runIntegrationsParser(input: AgentInput): Promise<AgentOut
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
+  if (input.options.viewsysMode === "agentic" && provider && apiKey) {
     try {
-      const systemPrompt = `You are the Drawsys Integrations & Notifications Specialist Parser. Analyze the uploaded files for third-party service integrations.
+      const systemPrompt = `You are the Viewsys Integrations & Notifications Specialist Parser. Analyze the uploaded files for third-party service integrations.
 
 Identify:
 1. Payment SDKs: Stripe, PayPal, Braintree, Square, Razorpay.
@@ -33,7 +33,7 @@ Identify:
 7. Webhook endpoints and their signature verification status.
 8. API key management: environment variables vs hardcoded.
 
-Return a valid JSON object matching the Drawsys schema. Prefix all node IDs with 'int-'.
+Return a valid JSON object matching the Viewsys schema. Prefix all node IDs with 'int-'.
 Create descriptive sublabels like "Stripe SDK v12 | Payment Intents + Webhooks".`;
 
       const filesPrompt = input.files.map(f => `=== FILE: ${f.filename} ===\n${f.content}\n`).join("\n");

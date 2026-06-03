@@ -1,5 +1,5 @@
 /**
- * Unified LLM caller for Drawsys Specialist Agents.
+ * Unified LLM caller for Viewsys Specialist Agents.
  * Supports Gemini (Google) and Claude (Anthropic) APIs.
  */
 export async function callLLMParser(

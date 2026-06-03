@@ -5,7 +5,7 @@ import {
   AgentEdge,
   AgentWarning,
   AgentSuggestion,
-} from "@drawsys/shared";
+} from "@viewsys/shared";
 import { callLLMParser } from "../../llmClient";
 
 export async function runAnsibleAgent(input: any) { return null; } // placeholder matching types if needed, not used.
@@ -21,9 +21,9 @@ export async function runRequestFlowParser(input: AgentInput): Promise<AgentOutp
   const provider = input.options.anthropicKey ? "claude" : (input.options.geminiKey ? "gemini" : (process.env.GEMINI_API_KEY ? "gemini" : null));
   const apiKey = provider === "claude" ? input.options.anthropicKey : (provider === "gemini" ? (input.options.geminiKey || process.env.GEMINI_API_KEY) : null);
 
-  if (input.options.drawsysMode === "agentic" && provider && apiKey) {
+  if (input.options.viewsysMode === "agentic" && provider && apiKey) {
     try {
-      const systemPrompt = `You are the Drawsys Backend Architecture Intelligence Parser. Perform deep, expert-level analysis of backend application source code (${input.format}).
+      const systemPrompt = `You are the Viewsys Backend Architecture Intelligence Parser. Perform deep, expert-level analysis of backend application source code (${input.format}).
 
 PHASE 1 — Framework & Runtime Detection:
 - Identify the EXACT framework and version indicators: Express.js (v4/v5), Koa, Fastify, Hapi, NestJS (with modules), Django (with DRF), Flask, FastAPI, Spring Boot (with version), Rails 7+, Laravel 10+, Go Gin/Echo/Fiber, ASP.NET Core, Phoenix/Elixir.
@@ -54,7 +54,7 @@ PHASE 4 — Auth & Security Analysis:
 - CORS configuration: restrictive vs permissive origins.
 - Secret management: hardcoded secrets, env variable usage, vault integration.
 
-Return a valid JSON object matching the Drawsys AgentOutput schema:
+Return a valid JSON object matching the Viewsys AgentOutput schema:
 {
   "nodes": [
     { 
