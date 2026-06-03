@@ -3,11 +3,13 @@
 import { Command } from "commander";
 import fs from "fs";
 import path from "path";
+import os from "os";
 import { spawn, exec } from "child_process";
 import readline from "readline";
 import { DiagramData, Severity } from "@viewsys/shared";
 
 const program = new Command();
+const defaultOutDir = path.join(os.tmpdir(), "viewsys-output");
 
 program
   .name("viewsys")
@@ -73,7 +75,7 @@ program
   .argument("<path>", "Path to directory or file to analyze")
   .option("-f, --format <format>", "Explicit format to parse (terraform, kubernetes, docker-compose, cloudformation, auto)", "auto")
   .option("-o, --output <output>", "Output format (json, markdown)", "json")
-  .option("--out-dir <dir>", "Output directory path", "./viewsys-output")
+  .option("--out-dir <dir>", "Output directory path", defaultOutDir)
   .option("--fail-on <severity>", "Exit code 1 on findings of this severity or higher (critical, high, medium, low)")
   .option("--min-severity <severity>", "Minimum severity to report", "low")
   .option("--mode <mode>", "Analysis mode (regular, agentic)", "regular")
@@ -386,7 +388,7 @@ program
   .argument("[path]", "Path to directory or file to generate from", ".")
   .option("-p, --port <port>", "Port to run the API server on", "3001")
   .option("-o, --output <output>", "Output format (json, markdown)", "json")
-  .option("--out-dir <dir>", "Output directory path", "./viewsys-output")
+  .option("--out-dir <dir>", "Output directory path", defaultOutDir)
   .option("--mode <mode>", "Analysis mode (regular, agentic)", "regular")
   .action(async (targetPath, options) => {
     console.log(`Viewsys CLI — Generating topology from: ${targetPath}`);
@@ -633,7 +635,7 @@ program
   .command("diff")
   .description("Perform Git Diff Impact Analysis on local changes")
   .argument("[path]", "Path to directory to analyze diff from", ".")
-  .option("--out-dir <dir>", "Output directory path", "./viewsys-output")
+  .option("--out-dir <dir>", "Output directory path", defaultOutDir)
   .action(async (targetPath, options) => {
     const absolutePath = path.resolve(targetPath);
     if (!fs.existsSync(absolutePath)) {
